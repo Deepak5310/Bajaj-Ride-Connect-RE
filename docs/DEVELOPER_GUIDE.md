@@ -135,20 +135,18 @@ if ((data[8] & 0xFF) != lastMusicNextCtr) {
 
 #### Handlebar Volume Control & Synchronous Telemetry Feedback:
 Matching official Bajaj `Controls.java`, volume level (0–10) is received in Byte 0 (`data[0] & 0x0F`) and mapped directly to `AudioManager.STREAM_MUSIC`:
-1. **Delta Tracking (`volumeToSet`) & Direction Tracking**: Volume adjustments are dispatched whenever `newNibble != volumeToSet`, tracking upward vs downward direction and action timestamps.
-2. **Idle Release Pulse Filtering**: Cluster firmware emits a `volume=0` pulse upon button release. The app filters out transient `0` pulses occurring when `curVol > 1`, `volumeToSet > 1`, within 1.5s of an upward step, or within 800ms of any volume action, while cleanly permitting intentional muting when already at volume level 1.
+1. **Delta Tracking (`volumeToSet`) & Direction Tracking**: Volume adjustments are dispatched whenever `newNibble != volumeToSet`, tracking upward direction and upward timestamps.
+2. **Idle Release Pulse Filtering**: Cluster firmware emits a `volume=0` pulse upon button release. The app filters out transient `0` pulses occurring when `volumeToSet > 1` (matching official Bajaj `Controls.java`) or within 1.2s of an upward step, preventing UP-action mute rebounds from 0 to 1 while cleanly permitting intentional muting to 0 when stepping down from volume level 1.
 3. **Synchronous Telemetry Feedback (`PhoneStateMonitor.sendImmediateVolumeTelemetry(vol)`)**: Immediately feeds the confirmed volume nibble back to the dash in the `0210` telemetry packet, eliminating echo loops from asynchronous `AudioManager` status queries.
 
 ```kotlin
 if (ev.volumeChanged) {
     val newNibble = ev.volumeLevel
-    val curVol = getCurrentVolumeTenths()
     val now = System.currentTimeMillis()
 
     if (newNibble == 0) {
-        val isRecentUp = lastVolumeDirectionIsUp && (now - lastVolumeUpTimestamp < 1500L)
-        val isRecentAction = (now - lastVolumeActionTimestamp < 800L)
-        if (curVol > 1 || volumeToSet > 1 || isRecentUp || isRecentAction) {
+        val isRecentUp = lastVolumeDirectionIsUp && (now - lastVolumeUpTimestamp < 1200L)
+        if (volumeToSet > 1 || isRecentUp) {
             return
         }
     }
@@ -157,7 +155,6 @@ if (ev.volumeChanged) {
         lastVolumeDirectionIsUp = newNibble > volumeToSet
         if (lastVolumeDirectionIsUp) lastVolumeUpTimestamp = now
     }
-    lastVolumeActionTimestamp = now
 
     if (newNibble != volumeToSet) {
         volumeToSet = newNibble
