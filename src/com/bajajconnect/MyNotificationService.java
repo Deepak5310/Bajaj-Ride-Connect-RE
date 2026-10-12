@@ -31,7 +31,7 @@ public class MyNotificationService extends NotificationListenerService {
     private static final String WHATSAPP_VOIP_CHANNEL_PREFIX = "voip_notification";
     private static volatile MyNotificationService sInstance;
     private static final Set<String> SMS_APP_PACKAGES = new HashSet(Arrays.asList("com.samsung.android.messaging", "com.google.android.apps.messaging", "com.android.mms", "com.android.messaging"));
-    private static final Set<String> CELLULAR_CALL_PACKAGES = new HashSet(Arrays.asList("com.android.server.telecom", "com.android.phone", "com.android.dialer", "com.google.android.dialer", "com.samsung.android.dialer", "com.samsung.android.incallui", "com.google.android.apps.dialer"));
+    private static final Set<String> CELLULAR_CALL_PACKAGES = new HashSet(Arrays.asList("com.android.server.telecom", "com.android.phone", "com.android.dialer", "com.android.contacts", "com.google.android.dialer", "com.samsung.android.dialer", "com.samsung.android.incallui", "com.google.android.apps.dialer"));
 
     @Override // android.app.Service
     public void onCreate() {

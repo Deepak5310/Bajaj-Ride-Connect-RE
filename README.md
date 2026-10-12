@@ -108,6 +108,7 @@ python3 scripts/patch_package.py --install
 
 Dropped from active build for zero-telephony permissions on SIM-less motorcycle setups:
 - [ ] **Calls & Caller ID (`0210`, `0a10`)**: Telephony listener, cluster caller name display, and handlebar accept/reject triggers.
+- [ ] **Dynamic Network Signal Sync (`0210`)**: Currently streams constant 4 bars (`DUMMY_SIGNAL_BARS = 4`) for SIM-less motorcycle setups; real-time cellular signal polling deferred.
 - [ ] **Missed Calls (`0310`)**: 74-byte missed call frames and counter in `0210` telemetry.
 - [ ] **SMS & WhatsApp Alerts (`0410`)**: 40-byte text notification banners to cluster dot-matrix LCD.
 - [ ] **Cluster TBT Navigation (`0110`)**: Google Maps notification scraping bridge to 48-byte turn frames.
