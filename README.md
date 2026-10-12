@@ -104,6 +104,16 @@ python3 scripts/patch_package.py --install
 
 ---
 
+## ⏳ Pending & Deferred Tasks
+
+Dropped from active build for zero-telephony permissions on SIM-less motorcycle setups:
+- [ ] **Calls & Caller ID (`0210`, `0a10`)**: Telephony listener, cluster caller name display, and handlebar accept/reject triggers.
+- [ ] **Missed Calls (`0310`)**: 74-byte missed call frames and counter in `0210` telemetry.
+- [ ] **SMS & WhatsApp Alerts (`0410`)**: 40-byte text notification banners to cluster dot-matrix LCD.
+- [ ] **Cluster TBT Navigation (`0110`)**: Google Maps notification scraping bridge to 48-byte turn frames.
+
+---
+
 ## 🔒 Safety & Research Scope
 
 This repository is strictly for personal research, protocol observation, and interoperability development. It does not alter safety-critical ECU/engine parameters.
