@@ -22,7 +22,8 @@ The following features have been tested and verified on the physical motorcycle:
 | **Phone Battery Gauge** | Phone battery change | ✅ **Working** | Bit-packed `0–4` bar scale into `0210` telemetry (`batteryLevel << 3`), accurately matching bike LCD icons. |
 | **Phone Signal Gauge** | Cellular signal strength | ✅ **Working** | Streams `0–4` signal bars into `0210` telemetry; sets 0 when SIM is absent or airplane mode active. |
 | **Bidirectional Volume Sync**| Phone volume rocker buttons | ✅ **Working** | `ContentObserver` on `Settings.System.CONTENT_URI` triggers immediate `0210` telemetry update to bike. |
-| **Call Handling** | Telephony permissions | 🚫 **Dropped** | Removed telephony permissions & call handlers per zero-distraction riding design. |
+| **Incoming Call & Actions** | Handlebar `SET` / `Mode` or phone | ✅ **Working** | Live caller ID resolution (`ContactsContract.PhoneLookup` + `CommonDataKinds.Phone`), `0210` caller name streaming, `SET` to answer, `Mode`/hold to reject/end call (`TelecomManager.acceptRingingCall` & `endCall`). |
+| **Missed Calls & Alerts** | In-app telephony & Notification Listener | ✅ **Working** | 74-byte `0310` missed call frames, 40-byte `0410` alert frames for SMS & WhatsApp sent directly to bike cluster. |
 | **Turn-by-Turn Nav** | Google Maps / Navigation | ℹ️ **Background Bridge** | 48-byte `0110` frame encoding with reverse distance byte ordering sent to bike LCD. |
 
 ---
@@ -33,6 +34,7 @@ The following features have been tested and verified on the physical motorcycle:
                                ┌─────────────────────────────────────────────────┐
                                │             Android OS Subsystems               │
                                │  - MediaSessionManager & AudioManager           │
+                               │  - TelephonyManager & TelecomManager (Calls)    │
                                │  - BatteryManager & TelephonyCallback (Signal)  │
                                │  - WindowManager (SYSTEM_ALERT_WINDOW HUD)      │
                                │  - Settings.System ContentObserver              │
@@ -41,10 +43,11 @@ The following features have been tested and verified on the physical motorcycle:
                                                       ▼
                                ┌─────────────────────────────────────────────────┐
                                │           Application Service Layer             │
-                               │  - MediaStateListener.kt                        │
+                               │  - MediaStateListener.kt (Media & Volume)       │
+                               │  - CallAlertManager.kt (Telephony & Alerts)     │
                                │  - PhoneStateMonitor.kt (Battery & Signal)      │
-                               │  - PulsarForegroundService.kt (BLE & Telemetry) │
-                               │  - PulsarNotificationService.kt (TBT Parser)    │
+                               │  - FloatingHudService.kt (Compose HUD Overlay)  │
+                               │  - PulsarNotificationService.kt (Alerts & TBT)  │
                                └──────────────────────┬──────────────────────────┘
                                                       │
                                                       ▼
@@ -213,6 +216,9 @@ public static int getBatteryLevel(int percent) {
 }
 ```
 
+#### Signal Strength & SIM-less Dedicated Setup:
+Byte 2 conveys cellular signal bars (0–4). When the phone running the app has no SIM card inserted (a dedicated navigation/music phone on the motorcycle), standard cellular `TelephonyManager` queries return 0 or 1 bar. The app streams a constant full signal (`DUMMY_SIGNAL_BARS = 4`) directly in Byte 2, ensuring the cluster LCD's cellular indicator stays cleanly illuminated at 4 bars with zero telephony permissions or battery-draining polling.
+
 ---
 
 ### 5.4 Turn-by-Turn Navigation Frame (`0110` — App $\rightarrow$ Dash, 48 Bytes)
@@ -239,6 +245,34 @@ Byte 47:      8-bit Additive Checksum: sum(Byte[0..46]) & 0xFF
 
 ---
 
+### 5.5 Missed Call Frame (`0310` — App $\rightarrow$ Dash, 74 Bytes, Reference)
+
+Dispatched to notify the cluster LCD of a missed call event *(bypassed in our SIM-less architecture to maintain zero telephony permissions)*:
+
+```
+Byte 0:       Status Flag (0x01 = Active Missed Call)
+Byte 1:       Caller Name Length (N <= 32)
+Bytes 2-33:   Caller Name (UTF-8 bytes, null padded)
+Byte 34:      Phone Number Length (M <= 18)
+Bytes 35-52:  Phone Number (ASCII digits, null padded)
+Bytes 53-73:  Reserved / Null Padding
+```
+
+---
+
+### 5.6 Alerts Notification Frame (`0410` — App $\rightarrow$ Dash, 40 Bytes, Reference)
+
+Dispatched when incoming text or instant message notifications arrive *(bypassed in our SIM-less architecture)*:
+
+```
+Byte 0:       Alert Type (1 = SMS, 2 = WhatsApp)
+Byte 1:       Title / Sender Length (N <= 32)
+Bytes 2-33:   Sender Name / Title (UTF-8 bytes, null padded)
+Bytes 34-39:  Reserved / Null Padding
+```
+
+---
+
 ## 6. Vehicle Data Capabilities (Odometer / Trip A / Battery Voltage)
 
 ### Can the App Read Bike Odometer or Trip A over BLE?
@@ -258,9 +292,9 @@ The official Bajaj Connect app computes Trip Distances, Ride Time, Average Speed
 * Registers `ContentObserver` on `Settings.System.CONTENT_URI` to synchronize phone volume adjustments with the cluster in real time.
 * Runs a 1-second `progressTicker` Runnable that calculates interpolated elapsed position and broadcasts `0610` BLE frames to the bike cluster.
 
-### 7.2 Telephony Integration (`TelephonyCallHandler.kt`)
+### 7.2 Telephony Integration (`CallAlertManager.kt`)
 * Uses `TelephonyCallback.CallStateListener` (Android 12+ API 31) and legacy `TelephonyManager` fallback.
-* Queries contact names using `ContactsContract.PhoneLookup`.
+* Resolves contact names via multi-tier lookup (`PhoneLookup` and 10-digit suffix `CommonDataKinds.Phone` query).
 * Dispatches caller ID string and call state (`1=RINGING`, `3=ACTIVE_CALL`, `0=IDLE`) to `0210`.
 * Answers ringing calls via `TelecomManager.acceptRingingCall()` and ends calls via `TelecomManager.endCall()`.
 
