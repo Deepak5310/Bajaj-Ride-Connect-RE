@@ -69,7 +69,7 @@ adb install -r StudioApp/app/build/outputs/apk/debug/app-debug.apk
 ./build.sh release --install
 ```
 
-### 2. BLE Packet Decoder CLI
+### 3. BLE Packet Decoder CLI
 Decode raw hex packets captured from BLE sniffer or Android HCI logs:
 
 ```bash
@@ -83,7 +83,7 @@ python3 scripts/ble_decoder.py "<89-byte hex string>"
 python3 scripts/ble_decoder.py "91 49 00 00 00 fa 2d 07 00 32 00 08 04 00 07 4d 47 20 52 4f 41 44 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 27"
 ```
 
-### 3. Turn-by-Turn (TBT) Simulator CLI
+### 4. Turn-by-Turn (TBT) Simulator CLI
 Generate and test 48-byte turn frames directly from command line:
 
 ```bash
@@ -94,7 +94,7 @@ python3 scripts/tbt_bridge.py --maneuver TURN_LEFT --step-dist 250 --total-dist 
 python3 scripts/tbt_bridge.py --decode "<48-byte hex string>"
 ```
 
-### 4. Dual-App Side-by-Side Standalone Repackager
+### 5. Dual-App Side-by-Side Standalone Repackager
 Merges Split APKs, strips Zersys AntiTamper (`libsecurity_native.so`), Firebase Crashlytics (`libcrashlytics*.so`), and Wi-Fi daemons, isolates ContentProvider authorities, and re-signs for side-by-side co-existence with the official app:
 
 ```bash
