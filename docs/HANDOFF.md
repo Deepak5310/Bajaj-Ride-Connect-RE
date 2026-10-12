@@ -61,7 +61,7 @@ Tested and verified on the physical Bajaj Pulsar NS400Z motorcycle:
 - **Active Characteristics:**
   - `0210` — Phone Status & Battery Telemetry, 55-byte write (`WRITE_TYPE_DEFAULT`)
   - `0610` — Now-Playing Media, 105-byte write (`WRITE_TYPE_NO_RESPONSE`)
-  - `0a10` — Handlebar Controls, 20-byte read / notify (CCCD `0x2902`, active 350ms poller)
+  - `0a10` — Handlebar Controls, 20-byte read / notify (CCCD `0x2902`, event-driven push notifications with initial baseline read)
 
 *For detailed byte maps, bitmasks, and packet diagrams, see [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md).*
 
