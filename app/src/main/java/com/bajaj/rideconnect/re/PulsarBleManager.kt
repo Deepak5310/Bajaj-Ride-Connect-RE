@@ -184,6 +184,8 @@ class PulsarBleManager(context: Context) {
         } else {
             ContextCompat.checkSelfPermission(
                 context, Manifest.permission.BLUETOOTH_ADMIN
+            ) == PackageManager.PERMISSION_GRANTED && ContextCompat.checkSelfPermission(
+                context, Manifest.permission.ACCESS_FINE_LOCATION
             ) == PackageManager.PERMISSION_GRANTED
         }
     }
@@ -303,7 +305,12 @@ class PulsarBleManager(context: Context) {
         }
 
         if (!hasScanPermission()) {
-            Log.w(TAG, "BLUETOOTH_SCAN permission not granted")
+            Log.w(TAG, "BLE scan permission not granted")
+            val savedMac = prefs.getString(KEY_LAST_MAC, null)
+            if (!savedMac.isNullOrEmpty()) {
+                Log.i(TAG, "Falling back to direct GATT connect for saved MAC [$savedMac]")
+                connect(savedMac)
+            }
             return
         }
 
