@@ -77,9 +77,7 @@ class PulsarBleManager(context: Context) {
 
                     BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
                         Log.i(TAG, "Bluetooth turned OFF. Resetting connection state...")
-                        stopScan()
                         disconnect()
-                        _connectionState.value = BleConnectionState()
                     }
                 }
             }
@@ -220,10 +218,16 @@ class PulsarBleManager(context: Context) {
         return bluetoothAdapter
     }
 
-    fun isBluetoothEnabled(): Boolean {
-        val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-        val adapter = manager?.adapter ?: bluetoothAdapter
-        return adapter != null && adapter.isEnabled
+    fun isBluetoothEnabled(): Boolean = getAdapter()?.isEnabled == true
+
+    private fun openBluetoothSettings(callingContext: Context) {
+        try {
+            callingContext.startActivity(
+                Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not launch Bluetooth settings: ${e.message}")
+        }
     }
 
     fun requestEnableBluetooth(callingContext: Context) {
@@ -231,31 +235,16 @@ class PulsarBleManager(context: Context) {
                 callingContext, Manifest.permission.BLUETOOTH_CONNECT
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            try {
-                val settingsIntent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                callingContext.startActivity(settingsIntent)
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not launch Bluetooth settings: ${e.message}")
-            }
+            openBluetoothSettings(callingContext)
             return
         }
 
         try {
-            val enableBtIntent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            callingContext.startActivity(enableBtIntent)
+            callingContext.startActivity(
+                Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         } catch (_: Exception) {
-            try {
-                val settingsIntent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                callingContext.startActivity(settingsIntent)
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not launch Bluetooth settings: ${e.message}")
-            }
+            openBluetoothSettings(callingContext)
         }
     }
 
@@ -539,27 +528,22 @@ class PulsarBleManager(context: Context) {
         }
     }
 
+    private fun resetWriteState() {
+        isWriting = false
+        currentTask = null
+        mainHandler.removeCallbacks(writeTimeoutRunnable)
+    }
+
     private fun processNextWrite() {
         synchronized(writeQueue) {
             val gatt = bluetoothGatt
-            if (writeQueue.isEmpty() || gatt == null) {
-                isWriting = false
-                currentTask = null
-                mainHandler.removeCallbacks(writeTimeoutRunnable)
-                return
-            }
-
-            if (!hasConnectPermission()) {
-                isWriting = false
-                currentTask = null
-                mainHandler.removeCallbacks(writeTimeoutRunnable)
+            if (gatt == null || !hasConnectPermission()) {
+                resetWriteState()
                 return
             }
 
             val task = writeQueue.poll() ?: run {
-                isWriting = false
-                currentTask = null
-                mainHandler.removeCallbacks(writeTimeoutRunnable)
+                resetWriteState()
                 return
             }
 
@@ -580,9 +564,7 @@ class PulsarBleManager(context: Context) {
                 mainHandler.removeCallbacks(writeTimeoutRunnable)
                 mainHandler.postDelayed(writeTimeoutRunnable, WRITE_TIMEOUT_MS)
             } else {
-                isWriting = false
-                currentTask = null
-                mainHandler.removeCallbacks(writeTimeoutRunnable)
+                resetWriteState()
                 mainHandler.post { processNextWrite() }
             }
         }

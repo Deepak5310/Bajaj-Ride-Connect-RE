@@ -359,115 +359,70 @@ class MediaStateListener(context: Context) {
         )
     }
 
-    fun togglePlayPause() {
-        val controller = activeController ?: run {
-            updateActiveController()
-            activeController
-        }
+    private fun resolveActiveController(): MediaController? = activeController ?: run {
+        updateActiveController()
+        activeController
+    }
 
+    private fun executeTransportCommand(
+        controller: MediaController?,
+        controllerKeyCode: Int,
+        globalKeyCode: Int = controllerKeyCode,
+        action: MediaController.TransportControls.() -> Unit
+    ) {
         if (controller != null) {
-            val ps = controller.playbackState
-            val isCurrentlyPlaying = ps?.state == PlaybackState.STATE_PLAYING
-            val tc = controller.transportControls
             try {
-                if (isCurrentlyPlaying) {
-                    tc.pause()
-                } else {
-                    tc.play()
-                }
+                controller.transportControls.action()
+                return
             } catch (e: Exception) {
-                Log.w(
-                    TAG,
-                    "TransportControls play/pause failed: ${e.message}, falling back to media key"
-                )
-                val key =
-                    if (isCurrentlyPlaying) KeyEvent.KEYCODE_MEDIA_PAUSE else KeyEvent.KEYCODE_MEDIA_PLAY
+                Log.w(TAG, "TransportControls failed (${e.message}), falling back to media key")
                 try {
-                    controller.dispatchMediaButtonEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
-                    controller.dispatchMediaButtonEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+                    controller.dispatchMediaButtonEvent(
+                        KeyEvent(KeyEvent.ACTION_DOWN, controllerKeyCode)
+                    )
+                    controller.dispatchMediaButtonEvent(
+                        KeyEvent(KeyEvent.ACTION_UP, controllerKeyCode)
+                    )
+                    return
                 } catch (_: Exception) {
-                    sendGlobalMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
                 }
             }
-        } else {
-            sendGlobalMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        }
+        sendGlobalMediaKey(globalKeyCode)
+    }
+
+    fun togglePlayPause() {
+        val controller = resolveActiveController()
+        val isPlaying = controller?.playbackState?.state == PlaybackState.STATE_PLAYING
+        val key = if (isPlaying) KeyEvent.KEYCODE_MEDIA_PAUSE else KeyEvent.KEYCODE_MEDIA_PLAY
+        executeTransportCommand(controller, key, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+            if (isPlaying) pause() else play()
         }
         handler.postDelayed({ syncMetadata() }, 300L)
     }
 
     fun skipNext() {
-        val controller = activeController ?: run {
-            updateActiveController()
-            activeController
-        }
-
-        if (controller != null) {
-            try {
-                controller.transportControls.skipToNext()
-            } catch (e: Exception) {
-                Log.w(TAG, "TransportControls skipToNext failed: ${e.message}")
-                try {
-                    controller.dispatchMediaButtonEvent(
-                        KeyEvent(
-                            KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT
-                        )
-                    )
-                    controller.dispatchMediaButtonEvent(
-                        KeyEvent(
-                            KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_NEXT
-                        )
-                    )
-                } catch (_: Exception) {
-                    sendGlobalMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
-                }
-            }
-        } else {
-            sendGlobalMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+        executeTransportCommand(resolveActiveController(), KeyEvent.KEYCODE_MEDIA_NEXT) {
+            skipToNext()
         }
         handler.postDelayed({ syncMetadata() }, 400L)
     }
 
-    fun getCurrentPositionMs(): Long {
+    private fun getCurrentPositionMs(): Long {
         val controller = activeController ?: return 0L
         return calculateCurrentPositionMs(controller.playbackState)
     }
 
-    private fun executePreviousCommand(controller: MediaController?) {
-        if (controller != null) {
-            try {
-                controller.transportControls.skipToPrevious()
-            } catch (e: Exception) {
-                Log.w(TAG, "TransportControls skipToPrevious failed: ${e.message}")
-                try {
-                    controller.dispatchMediaButtonEvent(
-                        KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-                    )
-                    controller.dispatchMediaButtonEvent(
-                        KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-                    )
-                } catch (_: Exception) {
-                    sendGlobalMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-                }
-            }
-        } else {
-            sendGlobalMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-        }
-    }
-
     fun skipPrevious() {
-        val controller = activeController ?: run {
-            updateActiveController()
-            activeController
-        }
-
-        val currentPos = getCurrentPositionMs()
-        val shouldDoubleSkip = currentPos > 2500L
-
-        executePreviousCommand(controller)
+        val controller = resolveActiveController()
+        val shouldDoubleSkip = getCurrentPositionMs() > 2500L
+        executeTransportCommand(controller, KeyEvent.KEYCODE_MEDIA_PREVIOUS) { skipToPrevious() }
 
         if (shouldDoubleSkip) {
             handler.postDelayed({
-                executePreviousCommand(activeController ?: controller)
+                executeTransportCommand(
+                    activeController ?: controller, KeyEvent.KEYCODE_MEDIA_PREVIOUS
+                ) { skipToPrevious() }
             }, 120L)
         }
 
@@ -475,11 +430,7 @@ class MediaStateListener(context: Context) {
     }
 
     fun seekTo(positionMs: Long) {
-        val controller = activeController ?: run {
-            updateActiveController()
-            activeController
-        }
-
+        val controller = resolveActiveController()
         if (controller != null) {
             try {
                 controller.transportControls.seekTo(positionMs)
@@ -509,18 +460,9 @@ class MediaStateListener(context: Context) {
     }
 
     private fun dispatchTransportAction(
-        action: MediaController.TransportControls.() -> Unit, fallbackKeyCode: Int
+        keyCode: Int, action: MediaController.TransportControls.() -> Unit
     ) {
-        val controller = activeController
-        if (controller != null) {
-            try {
-                controller.transportControls.action()
-            } catch (_: Exception) {
-                sendGlobalMediaKey(fallbackKeyCode)
-            }
-        } else {
-            sendGlobalMediaKey(fallbackKeyCode)
-        }
+        executeTransportCommand(activeController, keyCode, action = action)
         handler.postDelayed({ syncMetadata() }, 300L)
     }
 
@@ -591,9 +533,9 @@ class MediaStateListener(context: Context) {
                 }
             }
 
-            ev.musicPlay -> dispatchTransportAction({ play() }, KeyEvent.KEYCODE_MEDIA_PLAY)
-            ev.musicPause -> dispatchTransportAction({ pause() }, KeyEvent.KEYCODE_MEDIA_PAUSE)
-            ev.musicStop -> dispatchTransportAction({ stop() }, KeyEvent.KEYCODE_MEDIA_STOP)
+            ev.musicPlay -> dispatchTransportAction(KeyEvent.KEYCODE_MEDIA_PLAY) { play() }
+            ev.musicPause -> dispatchTransportAction(KeyEvent.KEYCODE_MEDIA_PAUSE) { pause() }
+            ev.musicStop -> dispatchTransportAction(KeyEvent.KEYCODE_MEDIA_STOP) { stop() }
         }
     }
 
@@ -646,10 +588,6 @@ class MediaStateListener(context: Context) {
         }
     }
 
-    fun syncPhoneVolume() {
-        onSystemVolumeChanged()
-    }
-
     fun destroy() {
         try {
             context.contentResolver.unregisterContentObserver(settingsObserver)
@@ -680,10 +618,6 @@ class MediaStateListener(context: Context) {
     companion object {
         private const val TAG = "MediaStateListener"
 
-        private const val PKG_YT_MUSIC_MORPHE = "app.morphe.android.apps.youtube.music"
-        private const val PKG_YT_MUSIC_OFFICIAL = "com.google.android.apps.youtube.music"
-        private const val PKG_METROLIST = "com.metrolist.music"
-
         private fun isSameSession(a: MediaController?, b: MediaController?): Boolean {
             if (a == null || b == null) return false
             if (a === b) return true
@@ -701,17 +635,13 @@ class MediaStateListener(context: Context) {
         private fun formatSourceLabel(context: Context, packageName: String?): String {
             if (packageName.isNullOrEmpty()) return ""
             return when {
-                packageName == PKG_YT_MUSIC_MORPHE || packageName == PKG_YT_MUSIC_OFFICIAL || packageName.contains(
+                packageName.contains(
                     "youtube.music", ignoreCase = true
-                ) -> {
-                    context.getString(R.string.media_source_yt_music)
-                }
+                ) -> context.getString(R.string.media_source_yt_music)
 
-                packageName == PKG_METROLIST || packageName.contains(
+                packageName.contains(
                     "metrolist", ignoreCase = true
-                ) -> {
-                    context.getString(R.string.media_source_metrolist)
-                }
+                ) -> context.getString(R.string.media_source_metrolist)
 
                 else -> context.getString(R.string.media_source_generic)
             }

@@ -17,11 +17,6 @@
     public <methods>;
 }
 
-# Preserve Compose Immutable data classes
--keep class com.bajaj.rideconnect.re.ui.cockpit.MediaTrackInfo { *; }
--keep class com.bajaj.rideconnect.re.BleConnectionState { *; }
--keep class com.bajaj.rideconnect.re.PulsarProtocol$HandlebarEvent { *; }
-
 # Feather Icons vector graphics
 -dontwarn br.com.devsrsouza.compose.icons.**
 -dontwarn compose.icons.**
