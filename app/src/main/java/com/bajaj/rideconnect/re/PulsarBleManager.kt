@@ -57,7 +57,11 @@ class PulsarBleManager(context: Context) {
     var onConnectedListener: (() -> Unit)? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
     private var isScanning = false
+
+    @Volatile
     private var autoReconnect = true
     private var telemetrySeq: Byte = 0
 
@@ -91,6 +95,8 @@ class PulsarBleManager(context: Context) {
     private val writeQueue: Queue<GattWriteTask> = LinkedList()
     private var isWriting = false
     private var currentTask: GattWriteTask? = null
+
+    @Volatile
     private var isConnectionPrimed = false
 
     private val writeTimeoutRunnable = Runnable {
@@ -107,6 +113,14 @@ class PulsarBleManager(context: Context) {
         }
     }
 
+    private val scanTimeoutRunnable = Runnable {
+        if (isScanning) {
+            Log.i(TAG, "BLE scan timed out after ${SCAN_TIMEOUT_MS}ms; scheduling retry...")
+            stopScan()
+            scheduleReconnect()
+        }
+    }
+
     private val connectPrimingTimeoutRunnable = Runnable {
         if (_connectionState.value.isConnected && !isConnectionPrimed) {
             Log.w(TAG, "Cluster priming timeout elapsed; invoking fallback onConnected")
@@ -114,9 +128,10 @@ class PulsarBleManager(context: Context) {
         }
     }
 
+    @Synchronized
     private fun notifyConnectedIfPrimed() {
         mainHandler.removeCallbacks(connectPrimingTimeoutRunnable)
-        if (!isConnectionPrimed) {
+        if (!isConnectionPrimed && _connectionState.value.isConnected) {
             isConnectionPrimed = true
             Log.i(TAG, "GATT link primed -> triggering onConnectedListener")
             mainHandler.post { onConnectedListener?.invoke() }
@@ -124,10 +139,17 @@ class PulsarBleManager(context: Context) {
     }
 
     private val reconnectRunnable = Runnable {
-        if (!_connectionState.value.isConnected && autoReconnect) {
+        val current = _connectionState.value
+        if (!current.isConnected && !current.isConnecting && autoReconnect) {
             Log.i(TAG, "Triggering automatic cluster reconnect...")
             startScanOrConnect()
         }
+    }
+
+    private fun scheduleReconnect(delayMs: Long = RECONNECT_DELAY_MS) {
+        if (!autoReconnect) return
+        mainHandler.removeCallbacks(reconnectRunnable)
+        mainHandler.postDelayed(reconnectRunnable, delayMs)
     }
 
 
@@ -246,6 +268,12 @@ class PulsarBleManager(context: Context) {
             return
         }
 
+        val current = _connectionState.value
+        if (current.isConnected || current.isConnecting) {
+            Log.d(TAG, "Already connected or connecting. Skipping scan/connect.")
+            return
+        }
+
         if (!hasConnectPermission()) {
             Log.w(TAG, "BLUETOOTH_CONNECT permission not granted")
             return
@@ -259,13 +287,18 @@ class PulsarBleManager(context: Context) {
         }
 
         if (paired != null) {
-            for (dev in paired) {
-                val name = getDeviceName(dev)
-                if (isMatchingCluster(name, dev.address)) {
-                    Log.i(TAG, "Connecting to paired NS400Z cluster: $name [${dev.address}]")
-                    connect(dev.address, name)
-                    return
-                }
+            val savedMac = prefs.getString(KEY_LAST_MAC, null)
+            val savedDevice = savedMac?.takeIf { it.isNotEmpty() }?.let { mac ->
+                paired.firstOrNull { it.address.equals(mac, ignoreCase = true) }
+            }
+            val targetDevice = savedDevice ?: paired.firstOrNull {
+                isMatchingCluster(getDeviceName(it), it.address)
+            }
+            if (targetDevice != null) {
+                val name = getDeviceName(targetDevice)
+                Log.i(TAG, "Connecting to paired NS400Z cluster: $name [${targetDevice.address}]")
+                connect(targetDevice.address, name)
+                return
             }
         }
 
@@ -287,31 +320,29 @@ class PulsarBleManager(context: Context) {
                 isScanning = false
                 return
             }
-            mainHandler.postDelayed({ stopScan() }, 20000L)
+            mainHandler.removeCallbacks(scanTimeoutRunnable)
+            mainHandler.postDelayed(scanTimeoutRunnable, SCAN_TIMEOUT_MS)
         }
     }
 
     fun stopScan() {
+        mainHandler.removeCallbacks(scanTimeoutRunnable)
         val adapter = getAdapter()
-        if (isScanning && adapter != null) {
-            if (!hasScanPermission()) {
-                isScanning = false
-                return
-            }
-            val scanner = adapter.bluetoothLeScanner
+        if (isScanning && adapter != null && hasScanPermission()) {
             try {
-                scanner?.stopScan(scanCallback)
+                adapter.bluetoothLeScanner?.stopScan(scanCallback)
             } catch (e: SecurityException) {
                 Log.w(TAG, "SecurityException stopping BLE scan: ${e.message}")
             } catch (e: Exception) {
                 Log.w(TAG, "Error stopping BLE scan: ${e.message}")
             }
-            isScanning = false
         }
+        isScanning = false
     }
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
+            if (!isScanning) return
             val device = result.device
             var name = getDeviceName(device)
             if (name.isNullOrEmpty() && result.scanRecord != null) {
@@ -323,6 +354,15 @@ class PulsarBleManager(context: Context) {
                 Log.i(TAG, "Discovered Pulsar cluster in BLE scan: $name [${device.address}]")
                 stopScan()
                 connect(device.address, name)
+            }
+        }
+
+        override fun onScanFailed(errorCode: Int) {
+            Log.w(TAG, "BLE scan failed with errorCode=$errorCode")
+            mainHandler.removeCallbacks(scanTimeoutRunnable)
+            isScanning = false
+            if (!_connectionState.value.isConnected && !_connectionState.value.isConnecting) {
+                scheduleReconnect()
             }
         }
     }
@@ -366,7 +406,13 @@ class PulsarBleManager(context: Context) {
                 bluetoothGatt = null
             }
 
-            bluetoothGatt = connectGattCompat(device)
+            val gatt = connectGattCompat(device)
+            if (gatt == null) {
+                _connectionState.value = BleConnectionState()
+                scheduleReconnect()
+            } else {
+                bluetoothGatt = gatt
+            }
         } catch (e: SecurityException) {
             _connectionState.value = BleConnectionState()
             Log.e(TAG, "SecurityException connecting to GATT: ${e.message}")
@@ -399,27 +445,10 @@ class PulsarBleManager(context: Context) {
         }
     }
 
-    fun disconnect() {
-        autoReconnect = false
-        mainHandler.removeCallbacks(reconnectRunnable)
+    private fun cleanupGattConnection(disconnectFirst: Boolean) {
         mainHandler.removeCallbacks(writeTimeoutRunnable)
         mainHandler.removeCallbacks(connectPrimingTimeoutRunnable)
         isConnectionPrimed = false
-        if (isScanning) {
-            stopScan()
-        }
-        bluetoothGatt?.let {
-            if (hasConnectPermission()) {
-                try {
-                    it.disconnect()
-                    it.close()
-                } catch (e: SecurityException) {
-                    Log.w(TAG, "SecurityException disconnecting GATT: ${e.message}")
-                } catch (_: Exception) {
-                }
-            }
-            bluetoothGatt = null
-        }
         charTelemetry = null
         charMedia = null
         charControls = null
@@ -428,8 +457,38 @@ class PulsarBleManager(context: Context) {
             isWriting = false
             currentTask = null
         }
+        bluetoothGatt?.let {
+            if (hasConnectPermission()) {
+                if (disconnectFirst) {
+                    try {
+                        it.disconnect()
+                    } catch (e: SecurityException) {
+                        Log.w(TAG, "SecurityException disconnecting GATT: ${e.message}")
+                    } catch (_: Exception) {
+                    }
+                }
+                try {
+                    it.close()
+                } catch (e: SecurityException) {
+                    Log.w(TAG, "SecurityException closing GATT: ${e.message}")
+                } catch (_: Exception) {
+                }
+            }
+            bluetoothGatt = null
+        }
         _connectionState.value = BleConnectionState()
         PulsarProtocol.resetHandlebarCounters()
+    }
+
+    fun disconnect() {
+        autoReconnect = false
+        mainHandler.removeCallbacks(reconnectRunnable)
+        if (isScanning) {
+            stopScan()
+        } else {
+            mainHandler.removeCallbacks(scanTimeoutRunnable)
+        }
+        cleanupGattConnection(disconnectFirst = true)
     }
 
     fun sendTelemetry(
@@ -567,7 +626,30 @@ class PulsarBleManager(context: Context) {
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
+        private fun isActiveGatt(gatt: BluetoothGatt): Boolean =
+            bluetoothGatt == null || gatt === bluetoothGatt
+
+        private fun requestMtuOrDiscover(gatt: BluetoothGatt): Boolean =
+            hasConnectPermission() && try {
+                gatt.requestMtu(247) || run {
+                    Log.i(TAG, "MTU request declined; discovering services directly...")
+                    gatt.discoverServices()
+                }
+            } catch (e: SecurityException) {
+                Log.w(TAG, "SecurityException requesting MTU: ${e.message}")
+                false
+            }
+
+        private fun discoverServicesSafely(gatt: BluetoothGatt): Boolean =
+            hasConnectPermission() && try {
+                gatt.discoverServices()
+            } catch (e: SecurityException) {
+                Log.w(TAG, "SecurityException discovering services: ${e.message}")
+                false
+            }
+
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+            if (!isActiveGatt(gatt)) return
             Log.i(TAG, "onConnectionStateChange: status=$status, newState=$newState")
 
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
@@ -583,119 +665,95 @@ class PulsarBleManager(context: Context) {
                     deviceAddress = gatt.device.address
                 )
 
-                if (hasConnectPermission()) {
-                    try {
-                        if (!gatt.requestMtu(247)) {
-                            Log.i(TAG, "MTU request declined; discovering services directly...")
-                            gatt.discoverServices()
-                        }
-                    } catch (e: SecurityException) {
-                        Log.w(TAG, "SecurityException requesting MTU: ${e.message}")
-                    }
+                if (!requestMtuOrDiscover(gatt)) {
+                    cleanupGattConnection(disconnectFirst = true)
+                    scheduleReconnect()
                 }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
                 Log.i(TAG, "Disconnected from NS400Z (status=$status).")
-                mainHandler.removeCallbacks(writeTimeoutRunnable)
-                mainHandler.removeCallbacks(connectPrimingTimeoutRunnable)
-                isConnectionPrimed = false
-                charTelemetry = null
-                charMedia = null
-                charControls = null
-                synchronized(writeQueue) {
-                    writeQueue.clear()
-                    isWriting = false
-                    currentTask = null
-                }
-
-                bluetoothGatt?.let {
-                    if (hasConnectPermission()) {
-                        try {
-                            it.close()
-                        } catch (e: SecurityException) {
-                            Log.w(TAG, "SecurityException closing GATT: ${e.message}")
-                        } catch (_: Exception) {
-                        }
-                    }
-                    bluetoothGatt = null
-                }
-
-                _connectionState.value = BleConnectionState()
-                PulsarProtocol.resetHandlebarCounters()
-
-                if (autoReconnect) {
-                    mainHandler.removeCallbacks(reconnectRunnable)
-                    mainHandler.postDelayed(reconnectRunnable, 3500L)
-                }
+                cleanupGattConnection(disconnectFirst = false)
+                scheduleReconnect()
             }
         }
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            if (!isActiveGatt(gatt)) return
             Log.i(TAG, "MTU changed: mtu=$mtu, status=$status -> Discovering services...")
-            if (hasConnectPermission()) {
-                try {
-                    gatt.discoverServices()
-                } catch (e: SecurityException) {
-                    Log.w(TAG, "SecurityException discovering services: ${e.message}")
-                }
+            if (!discoverServicesSafely(gatt)) {
+                cleanupGattConnection(disconnectFirst = true)
+                scheduleReconnect()
             }
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
-            if (status == BluetoothGatt.GATT_SUCCESS) {
-                if (!hasConnectPermission()) return
-                Log.i(TAG, "GATT Services discovered for ${_connectionState.value.deviceName}")
+            if (!isActiveGatt(gatt)) return
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                Log.w(TAG, "Service discovery failed (status=$status); resetting connection...")
+                cleanupGattConnection(disconnectFirst = true)
+                scheduleReconnect()
+                return
+            }
 
+            if (!hasConnectPermission()) {
+                cleanupGattConnection(disconnectFirst = false)
+                return
+            }
+            Log.i(TAG, "GATT Services discovered for ${_connectionState.value.deviceName}")
+
+            try {
+                gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
+            } catch (e: SecurityException) {
+                Log.w(
+                    TAG, "SecurityException requesting high connection priority: ${e.message}"
+                )
+            }
+
+            val service = gatt.getService(SERVICE_UUID)
+            if (service == null) {
+                Log.e(TAG, "Primary Service $SERVICE_UUID not found! Disconnecting...")
+                cleanupGattConnection(disconnectFirst = true)
+                scheduleReconnect()
+                return
+            }
+
+            prefs.edit { putString(KEY_LAST_MAC, gatt.device.address) }
+            charTelemetry = service.getCharacteristic(CHAR_TELEMETRY_UUID)
+            charMedia = service.getCharacteristic(CHAR_MEDIA_UUID)
+            charControls = service.getCharacteristic(CHAR_CONTROLS_UUID)
+
+            Log.i(
+                TAG,
+                "Characteristics bound: Telemetry=${charTelemetry != null}, Media=${charMedia != null}, Controls=${charControls != null}"
+            )
+
+            var cccdWriteInitiated = false
+            charControls?.let { controls ->
                 try {
-                    gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
+                    gatt.setCharacteristicNotification(controls, true)
+                    val cccd = controls.getDescriptor(CCCD_UUID)
+                    if (cccd != null) {
+                        cccdWriteInitiated = enableCccdNotification(gatt, cccd)
+                        Log.i(
+                            TAG,
+                            "Subscribed to Handlebar Controls CCCD (0a10), initiated=$cccdWriteInitiated"
+                        )
+                    }
                 } catch (e: SecurityException) {
-                    Log.w(
-                        TAG, "SecurityException requesting high connection priority: ${e.message}"
-                    )
+                    Log.w(TAG, "SecurityException setting notification: ${e.message}")
                 }
+            }
 
-                val service = gatt.getService(SERVICE_UUID)
-                if (service != null) {
-                    prefs.edit { putString(KEY_LAST_MAC, gatt.device.address) }
-                    charTelemetry = service.getCharacteristic(CHAR_TELEMETRY_UUID)
-                    charMedia = service.getCharacteristic(CHAR_MEDIA_UUID)
-                    charControls = service.getCharacteristic(CHAR_CONTROLS_UUID)
-
-                    Log.i(
-                        TAG,
-                        "Characteristics bound: Telemetry=${charTelemetry != null}, Media=${charMedia != null}, Controls=${charControls != null}"
-                    )
-
-                    var cccdWriteInitiated = false
-                    charControls?.let { controls ->
-                        try {
-                            gatt.setCharacteristicNotification(controls, true)
-                            val cccd = controls.getDescriptor(CCCD_UUID)
-                            if (cccd != null) {
-                                cccdWriteInitiated = enableCccdNotification(gatt, cccd)
-                                Log.i(
-                                    TAG,
-                                    "Subscribed to Handlebar Controls CCCD (0a10), initiated=$cccdWriteInitiated"
-                                )
-                            }
-                        } catch (e: SecurityException) {
-                            Log.w(TAG, "SecurityException setting notification: ${e.message}")
-                        }
-                    }
-
-                    if (!cccdWriteInitiated) {
-                        notifyConnectedIfPrimed()
-                    } else {
-                        mainHandler.postDelayed(connectPrimingTimeoutRunnable, 2000L)
-                    }
-                } else {
-                    Log.e(TAG, "Primary Service $SERVICE_UUID not found!")
-                }
+            if (!cccdWriteInitiated) {
+                notifyConnectedIfPrimed()
+            } else {
+                mainHandler.postDelayed(connectPrimingTimeoutRunnable, PRIMING_TIMEOUT_MS)
             }
         }
 
         override fun onDescriptorWrite(
             gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int
         ) {
+            if (!isActiveGatt(gatt)) return
             Log.i(TAG, "onDescriptorWrite: ${descriptor.uuid} | status=$status")
             if (status == BluetoothGatt.GATT_SUCCESS && descriptor.characteristic.uuid == CHAR_CONTROLS_UUID) {
                 var readInitiated = false
@@ -724,6 +782,7 @@ class PulsarBleManager(context: Context) {
             value: ByteArray,
             status: Int
         ) {
+            if (!isActiveGatt(gatt)) return
             if (status == BluetoothGatt.GATT_SUCCESS) {
                 handleCharacteristicData(characteristic, value)
             }
@@ -737,6 +796,7 @@ class PulsarBleManager(context: Context) {
         override fun onCharacteristicRead(
             gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int
         ) {
+            if (!isActiveGatt(gatt)) return
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && status == BluetoothGatt.GATT_SUCCESS) {
                 characteristic.value?.let { handleCharacteristicData(characteristic, it) }
             }
@@ -748,8 +808,17 @@ class PulsarBleManager(context: Context) {
         override fun onCharacteristicWrite(
             gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int
         ) {
-            mainHandler.removeCallbacks(writeTimeoutRunnable)
+            if (!isActiveGatt(gatt)) return
             synchronized(writeQueue) {
+                val active = currentTask
+                if (active == null || active.characteristic.uuid != characteristic.uuid) {
+                    Log.d(
+                        TAG,
+                        "Ignoring stale/unmatched onCharacteristicWrite for ${characteristic.uuid}"
+                    )
+                    return
+                }
+                mainHandler.removeCallbacks(writeTimeoutRunnable)
                 isWriting = false
                 currentTask = null
                 processNextWrite()
@@ -759,6 +828,7 @@ class PulsarBleManager(context: Context) {
         override fun onCharacteristicChanged(
             gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray
         ) {
+            if (!isActiveGatt(gatt)) return
             handleCharacteristicData(characteristic, value)
         }
 
@@ -767,6 +837,7 @@ class PulsarBleManager(context: Context) {
         override fun onCharacteristicChanged(
             gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic
         ) {
+            if (!isActiveGatt(gatt)) return
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                 characteristic.value?.let { handleCharacteristicData(characteristic, it) }
             }
@@ -803,6 +874,9 @@ class PulsarBleManager(context: Context) {
         private const val PREFS_NAME = "pulsar_ble_prefs"
         private const val KEY_LAST_MAC = "last_cluster_mac"
         private const val WRITE_TIMEOUT_MS = 1000L
+        private const val SCAN_TIMEOUT_MS = 20000L
+        private const val RECONNECT_DELAY_MS = 3500L
+        private const val PRIMING_TIMEOUT_MS = 2000L
 
         val SERVICE_UUID: UUID = UUID.fromString(PulsarProtocol.SERVICE_UUID)
         val CHAR_TELEMETRY_UUID: UUID = UUID.fromString(PulsarProtocol.CHAR_TELEMETRY_UUID)
