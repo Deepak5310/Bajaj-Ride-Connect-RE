@@ -157,7 +157,6 @@ object PulsarProtocol {
 
         val nextChanged = musicNext != lastMusicNextCtr
         val prevChanged = musicPrev != lastMusicPrevCtr
-        val next = nextChanged
         val prev = prevChanged && !nextChanged
         if (nextChanged) lastMusicNextCtr = musicNext
         if (prevChanged) lastMusicPrevCtr = musicPrev
@@ -168,7 +167,7 @@ object PulsarProtocol {
         return HandlebarEvent(
             musicPlay = play,
             musicPause = pause,
-            musicNext = next,
+            musicNext = nextChanged,
             musicPrev = prev,
             musicStop = stop,
             volumeChanged = volChanged,

@@ -311,7 +311,7 @@ class MediaStateListener(context: Context) {
 
         val isPlaying = pbState?.state == PlaybackState.STATE_PLAYING
         val currentMs = calculateCurrentPositionMs(pbState)
-        val (clampedPosSec, progress) = calculateClampedProgress(currentMs)
+        val [clampedPosSec, progress] = calculateClampedProgress(currentMs)
         val sourceLabel = formatSourceLabel(context, controller.packageName)
 
         _mediaTrackInfo.value = MediaTrackInfo(
@@ -348,7 +348,7 @@ class MediaStateListener(context: Context) {
         if (pbState.state != PlaybackState.STATE_PLAYING) return
 
         val currentMs = calculateCurrentPositionMs(pbState)
-        val (clampedPosSec, progress) = calculateClampedProgress(currentMs)
+        val [clampedPosSec, progress] = calculateClampedProgress(currentMs)
 
         val currentInfo = _mediaTrackInfo.value
         _mediaTrackInfo.value = currentInfo.copy(
@@ -483,7 +483,7 @@ class MediaStateListener(context: Context) {
         if (controller != null) {
             try {
                 controller.transportControls.seekTo(positionMs)
-                val (clampedPosSec, progress) = calculateClampedProgress(positionMs)
+                val [clampedPosSec, progress] = calculateClampedProgress(positionMs)
                 _mediaTrackInfo.value = _mediaTrackInfo.value.copy(
                     progress = progress, currentPosition = formatSeconds(clampedPosSec)
                 )

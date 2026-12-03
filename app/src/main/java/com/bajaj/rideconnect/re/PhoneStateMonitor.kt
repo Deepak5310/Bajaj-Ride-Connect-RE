@@ -25,9 +25,6 @@ class PhoneStateMonitor(
 
     var batteryPercent: Int = -1
         private set
-
-    val signalBars: Int = DUMMY_SIGNAL_BARS
-
     private var isRunning = false
     private var stateReceiverRegistered = false
     private var volumeObserver: ContentObserver? = null
