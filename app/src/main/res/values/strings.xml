@@ -28,6 +28,7 @@
     <!-- Actions & Navigation -->
     <string name="action_connect_bike">CONNECT BIKE</string>
     <string name="action_exit">EXIT</string>
+    <string name="action_confirm_exit">TAP TO EXIT</string>
     <string name="toast_service_stopped">Ride Connect stopped</string>
 
     <!-- User Feedback & Toasts -->

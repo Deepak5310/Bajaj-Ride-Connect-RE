@@ -4,13 +4,13 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -18,10 +18,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,8 +35,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -49,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -79,6 +83,7 @@ import com.bajaj.rideconnect.re.ui.theme.CockpitSurfaceElevated
 import com.bajaj.rideconnect.re.ui.theme.MyPulsarTheme
 import com.bajaj.rideconnect.re.ui.theme.PulsarAmber
 import com.bajaj.rideconnect.re.ui.theme.PulsarGreen
+import com.bajaj.rideconnect.re.ui.theme.PulsarRed
 import com.bajaj.rideconnect.re.ui.theme.TelemetryTimerStyle
 import com.bajaj.rideconnect.re.ui.theme.TextPrimary
 import com.bajaj.rideconnect.re.ui.theme.TextSecondary
@@ -93,6 +98,9 @@ import compose.icons.feathericons.Play
 import compose.icons.feathericons.Power
 import compose.icons.feathericons.SkipBack
 import compose.icons.feathericons.SkipForward
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 
 @Immutable
 data class MediaTrackInfo(
@@ -102,6 +110,7 @@ data class MediaTrackInfo(
     val progress: Float = 0f,
     val currentPosition: String = "0:00",
     val totalDuration: String = "0:00",
+    val durationSec: Int = 0,
     val source: String = "",
     val albumArt: Bitmap? = null,
     val hasPermission: Boolean = true
@@ -113,6 +122,7 @@ fun CockpitHud(
     bikeName: String = stringResource(R.string.no_bike_connected),
     bikeStatus: String = stringResource(R.string.status_standby),
     isBleConnected: Boolean = false,
+    isBleConnecting: Boolean = false,
     mediaInfo: MediaTrackInfo = MediaTrackInfo(),
     onExpandedChanged: (Boolean) -> Unit = {},
     onPlayPauseToggle: () -> Unit = {},
@@ -140,7 +150,7 @@ fun CockpitHud(
     ) {
         AnimatedContent(
             targetState = showDock,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = { fadeIn(tween(150)) togetherWith ExitTransition.None using null },
             label = "HudTransition"
         ) { expanded ->
             if (expanded) {
@@ -148,6 +158,7 @@ fun CockpitHud(
                     bikeName = bikeName,
                     bikeStatus = bikeStatus,
                     isBleConnected = isBleConnected,
+                    isBleConnecting = isBleConnecting,
                     mediaInfo = mediaInfo,
                     onCollapse = { isManuallyCollapsed = true },
                     onPlayPauseToggle = onPlayPauseToggle,
@@ -164,6 +175,7 @@ fun CockpitHud(
                     isLandscape = isLandscape,
                     bikeName = bikeName,
                     isBleConnected = isBleConnected,
+                    isBleConnecting = isBleConnecting,
                     mediaInfo = mediaInfo,
                     onClick = {
                         if (isLandscape) {
@@ -182,6 +194,7 @@ private fun RiderDock(
     bikeName: String,
     bikeStatus: String,
     isBleConnected: Boolean,
+    isBleConnecting: Boolean,
     mediaInfo: MediaTrackInfo,
     onCollapse: () -> Unit,
     onPlayPauseToggle: () -> Unit,
@@ -206,7 +219,7 @@ private fun RiderDock(
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Header: Bike Status & Collapse Button
+            // Header: Bike Status & Glove-Friendly Collapse Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -217,11 +230,11 @@ private fun RiderDock(
                         .weight(1f)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { onBikeClick() }
-                        .padding(vertical = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     val dotColor = when {
                         isBleConnected -> PulsarGreen
-                        bikeStatus == stringResource(R.string.status_connecting) -> PulsarAmber
+                        isBleConnecting -> PulsarAmber
                         else -> TextTertiary
                     }
                     PulsingDot(color = dotColor, size = 7.dp)
@@ -237,7 +250,11 @@ private fun RiderDock(
                         Text(
                             text = bikeStatus,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (isBleConnected) PulsarGreen else TextSecondary
+                            color = when {
+                                isBleConnected -> PulsarGreen
+                                isBleConnecting -> PulsarAmber
+                                else -> TextSecondary
+                            }
                         )
                     }
                 }
@@ -247,18 +264,18 @@ private fun RiderDock(
                 HudCircleButton(
                     onClick = onCollapse,
                     contentDescription = stringResource(R.string.cd_collapse_hud),
-                    size = 36.dp
+                    size = 44.dp
                 ) {
                     Icon(
                         imageVector = FeatherIcons.ChevronLeft,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                         tint = TextSecondary
                     )
                 }
             }
 
-            // Media Control Card (Expands to occupy vertical space evenly)
+            // Media Control Card
             MediaControlCard(
                 mediaInfo = mediaInfo,
                 onPlayPauseToggle = onPlayPauseToggle,
@@ -273,7 +290,10 @@ private fun RiderDock(
 
             // Cockpit Footer Deck
             CockpitFooterDeck(
-                isBleConnected = isBleConnected, onBikeClick = onBikeClick, onExitApp = onExitApp
+                isBleConnected = isBleConnected,
+                isBleConnecting = isBleConnecting,
+                onBikeClick = onBikeClick,
+                onExitApp = onExitApp
             )
         }
     }
@@ -300,6 +320,7 @@ private fun MediaControlCard(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
                     .padding(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
@@ -326,17 +347,17 @@ private fun MediaControlCard(
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                Surface(
-                    onClick = onRequestNotificationPermission,
-                    shape = RoundedCornerShape(8.dp),
-                    color = CockpitSurfaceElevated,
-                    border = BorderStroke(1.dp, CockpitBorder)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(CockpitSurfaceElevated)
+                        .border(1.dp, CockpitBorder, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.media_enable_access),
                         style = MaterialTheme.typography.labelMedium,
-                        color = TextPrimary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        color = TextPrimary
                     )
                 }
             }
@@ -354,250 +375,177 @@ private fun MediaControlCard(
         color = CockpitSurface,
         border = BorderStroke(1.dp, CockpitBorder)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            // Source Badge & Live Status Pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = CockpitSurfaceElevated,
-                    border = BorderStroke(1.dp, CockpitBorderSubtle)
-                ) {
-                    Text(
-                        text = displaySource,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isCompact = maxHeight < 210.dp
+            val artSize = if (isCompact) 40.dp else 48.dp
+            val skipSize = if (isCompact) 42.dp else 48.dp
+            val playSize = if (isCompact) 50.dp else 56.dp
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (mediaInfo.isPlaying) {
-                        PulsingDot(color = PulsarGreen, size = 6.dp)
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(TextTertiary)
+            val columnModifier = if (isCompact) {
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(10.dp)
+            } else {
+                Modifier
+                    .fillMaxSize()
+                    .padding(10.dp)
+            }
+
+            Column(
+                modifier = columnModifier,
+                verticalArrangement = if (isCompact) Arrangement.spacedBy(8.dp) else Arrangement.SpaceBetween
+            ) {
+                // Source Badge & Live Status Pill
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = CockpitSurfaceElevated,
+                        border = BorderStroke(1.dp, CockpitBorderSubtle)
+                    ) {
+                        Text(
+                            text = displaySource,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (mediaInfo.isPlaying) {
-                            stringResource(R.string.media_status_playing)
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (mediaInfo.isPlaying) {
+                            PulsingDot(color = PulsarGreen, size = 6.dp)
                         } else {
-                            stringResource(R.string.media_status_paused)
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (mediaInfo.isPlaying) PulsarGreen else TextSecondary
-                    )
-                }
-            }
-
-            // Album Artwork & Track Info
-            val albumBitmap = remember(mediaInfo.albumArt) { mediaInfo.albumArt?.asImageBitmap() }
-            Row(
-                modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (albumBitmap != null) {
-                    Image(
-                        bitmap = albumBitmap,
-                        contentDescription = stringResource(R.string.cd_album_art),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, CockpitBorder, RoundedCornerShape(8.dp))
-                    )
-                } else {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = CockpitSurfaceElevated,
-                        border = BorderStroke(1.dp, CockpitBorder),
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = FeatherIcons.Music,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = CockpitAccent
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = displayTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = TextPrimary,
-                        maxLines = 1,
-                        modifier = Modifier.basicMarquee()
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = displayArtist,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            // Responsive Seekbar & Duration Counters Section
-            Column(modifier = Modifier.fillMaxWidth()) {
-                var isDragging by remember { mutableStateOf(false) }
-                var dragProgress by remember { mutableFloatStateOf(0f) }
-                val currentProgress = if (isDragging) dragProgress else mediaInfo.progress
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp)
-                        .height(20.dp)
-                        .pointerInput(Unit) {
-                            detectTapGestures { offset ->
-                                val width = size.width
-                                if (width > 0) {
-                                    val ratio = (offset.x / width).coerceIn(0f, 1f)
-                                    onSeek(ratio)
-                                }
-                            }
-                        }
-                        .pointerInput(Unit) {
-                            detectHorizontalDragGestures(onDragStart = { offset ->
-                                isDragging = true
-                                val width = size.width
-                                if (width > 0) {
-                                    dragProgress = (offset.x / width).coerceIn(0f, 1f)
-                                }
-                            }, onDragEnd = {
-                                isDragging = false
-                                onSeek(dragProgress)
-                            }, onDragCancel = {
-                                isDragging = false
-                            }, onHorizontalDrag = { change, _ ->
-                                change.consume()
-                                val width = size.width
-                                if (width > 0) {
-                                    dragProgress = (change.position.x / width).coerceIn(0f, 1f)
-                                }
-                            })
-                        }, contentAlignment = Alignment.CenterStart
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(CockpitBorderSubtle)
-                    ) {
-                        if (currentProgress > 0f) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth(
-                                        currentProgress.coerceIn(
-                                            0.001f, 1f
-                                        )
-                                    )
-                                    .fillMaxHeight()
-                                    .background(CockpitAccent)
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(TextTertiary)
                             )
                         }
-                    }
-
-                    Box(
-                        modifier = Modifier.fillMaxWidth(currentProgress.coerceIn(0.001f, 1f)),
-                        contentAlignment = Alignment.CenterEnd
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(if (isDragging) 12.dp else 8.dp)
-                                .clip(CircleShape)
-                                .background(CockpitAction)
-                                .border(1.dp, CockpitAccent, CircleShape)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (mediaInfo.isPlaying) {
+                                stringResource(R.string.media_status_playing)
+                            } else {
+                                stringResource(R.string.media_status_paused)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (mediaInfo.isPlaying) PulsarGreen else TextSecondary
                         )
                     }
                 }
 
-                // Monospace Tabular Duration Counters
+                // Album Artwork & Track Info
+                val albumBitmap =
+                    remember(mediaInfo.albumArt) { mediaInfo.albumArt?.asImageBitmap() }
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = mediaInfo.currentPosition,
-                        style = TelemetryTimerStyle,
-                        color = TextSecondary
-                    )
-                    Text(
-                        text = mediaInfo.totalDuration,
-                        style = TelemetryTimerStyle,
-                        color = TextSecondary
-                    )
-                }
-            }
+                    if (albumBitmap != null) {
+                        Image(
+                            bitmap = albumBitmap,
+                            contentDescription = stringResource(R.string.cd_album_art),
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(artSize)
+                                .clip(RoundedCornerShape(8.dp))
+                                .border(1.dp, CockpitBorder, RoundedCornerShape(8.dp))
+                        )
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = CockpitSurfaceElevated,
+                            border = BorderStroke(1.dp, CockpitBorder),
+                            modifier = Modifier.size(artSize)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = FeatherIcons.Music,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = CockpitAccent
+                                )
+                            }
+                        }
+                    }
 
-            // Large Ergonomic Media Controls
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                HudCircleButton(
-                    onClick = onSkipPrevious,
-                    contentDescription = stringResource(R.string.media_action_prev),
-                    size = 46.dp
-                ) {
-                    Icon(
-                        imageVector = FeatherIcons.SkipBack,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = TextPrimary
-                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = displayTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            modifier = Modifier.basicMarquee()
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = displayArtist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
-                HudCircleButton(
-                    onClick = onPlayPauseToggle,
-                    contentDescription = stringResource(R.string.media_action_play_pause),
-                    size = 56.dp,
-                    containerColor = if (mediaInfo.isPlaying) CockpitAction else CockpitSurfaceElevated,
-                    borderColor = if (mediaInfo.isPlaying) Color.Transparent else CockpitAccent
-                ) {
-                    Icon(
-                        imageVector = if (mediaInfo.isPlaying) FeatherIcons.Pause else FeatherIcons.Play,
-                        contentDescription = null,
-                        modifier = Modifier.size(if (mediaInfo.isPlaying) 22.dp else 24.dp),
-                        tint = if (mediaInfo.isPlaying) CockpitActionOn else CockpitAccent
-                    )
-                }
+                // Responsive Seekbar & Duration Counters
+                MediaSeekbarSection(
+                    mediaInfo = mediaInfo, onSeek = onSeek
+                )
 
-                HudCircleButton(
-                    onClick = onSkipNext,
-                    contentDescription = stringResource(R.string.media_action_next),
-                    size = 46.dp
+                // Large Ergonomic Media Controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = FeatherIcons.SkipForward,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = TextPrimary
-                    )
+                    HudCircleButton(
+                        onClick = onSkipPrevious,
+                        contentDescription = stringResource(R.string.media_action_prev),
+                        size = skipSize
+                    ) {
+                        Icon(
+                            imageVector = FeatherIcons.SkipBack,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = TextPrimary
+                        )
+                    }
+
+                    HudCircleButton(
+                        onClick = onPlayPauseToggle,
+                        contentDescription = stringResource(R.string.media_action_play_pause),
+                        size = playSize,
+                        containerColor = if (mediaInfo.isPlaying) CockpitAction else CockpitSurfaceElevated,
+                        borderColor = if (mediaInfo.isPlaying) Color.Transparent else CockpitAccent
+                    ) {
+                        Icon(
+                            imageVector = if (mediaInfo.isPlaying) FeatherIcons.Pause else FeatherIcons.Play,
+                            contentDescription = null,
+                            modifier = Modifier.size(if (mediaInfo.isPlaying) 22.dp else 24.dp),
+                            tint = if (mediaInfo.isPlaying) CockpitActionOn else CockpitAccent
+                        )
+                    }
+
+                    HudCircleButton(
+                        onClick = onSkipNext,
+                        contentDescription = stringResource(R.string.media_action_next),
+                        size = skipSize
+                    ) {
+                        Icon(
+                            imageVector = FeatherIcons.SkipForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = TextPrimary
+                        )
+                    }
                 }
             }
         }
@@ -605,74 +553,253 @@ private fun MediaControlCard(
 }
 
 @Composable
+private fun MediaSeekbarSection(
+    mediaInfo: MediaTrackInfo, onSeek: (Float) -> Unit
+) {
+    val isSeekable = mediaInfo.durationSec > 0
+    var isDragging by remember { mutableStateOf(false) }
+    var dragProgress by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(isSeekable) {
+        if (!isSeekable) isDragging = false
+    }
+
+    val currentProgress =
+        if (isDragging && isSeekable) dragProgress else mediaInfo.progress.coerceIn(0f, 1f)
+    val displayedPosition = if (isDragging && isSeekable) {
+        formatTimer((currentProgress * mediaInfo.durationSec).roundToInt())
+    } else {
+        mediaInfo.currentPosition
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+                .height(32.dp)
+                .pointerInput(isSeekable) {
+                    if (!isSeekable) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val width = size.width.toFloat()
+                        if (width <= 0f) return@awaitEachGesture
+                        isDragging = true
+                        dragProgress = (down.position.x / width).coerceIn(0f, 1f)
+                        var pointerId = down.id
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == pointerId }
+                                ?: event.changes.firstOrNull()
+                            if (change == null || !change.pressed) break
+                            pointerId = change.id
+                            change.consume()
+                            dragProgress = (change.position.x / width).coerceIn(0f, 1f)
+                        }
+                        isDragging = false
+                        onSeek(dragProgress)
+                    }
+                }, contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(
+                        if (isSeekable) CockpitBorderSubtle else CockpitBorderSubtle.copy(alpha = 0.5f)
+                    )
+            ) {
+                if (isSeekable && currentProgress > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(currentProgress)
+                            .fillMaxHeight()
+                            .background(CockpitAccent)
+                    )
+                }
+            }
+
+            if (isSeekable) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = BiasAlignment((currentProgress * 2f) - 1f, 0f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(if (isDragging) 14.dp else 10.dp)
+                            .clip(CircleShape)
+                            .background(CockpitAction)
+                            .border(1.dp, CockpitAccent, CircleShape)
+                    )
+                }
+            }
+        }
+
+        // Monospace Tabular Duration Counters
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = displayedPosition,
+                style = TelemetryTimerStyle,
+                color = if (isDragging) CockpitAccent else TextSecondary
+            )
+            Text(
+                text = mediaInfo.totalDuration, style = TelemetryTimerStyle, color = TextSecondary
+            )
+        }
+    }
+}
+
+@Composable
 private fun CockpitFooterDeck(
     isBleConnected: Boolean,
+    isBleConnecting: Boolean,
     onBikeClick: () -> Unit,
     onExitApp: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var confirmExit by remember { mutableStateOf(false) }
+
+    LaunchedEffect(confirmExit) {
+        if (confirmExit) {
+            delay(2500L.milliseconds)
+            confirmExit = false
+        }
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(34.dp),
+            .height(44.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val bikeActionText = if (isBleConnected) {
-            stringResource(R.string.status_linked)
-        } else {
-            stringResource(R.string.action_connect_bike)
-        }
-        val bikeActionColor = if (isBleConnected) PulsarGreen else PulsarAmber
+        when {
+            confirmExit -> {
+                FooterExitPill(
+                    label = stringResource(R.string.action_confirm_exit),
+                    contentColor = PulsarRed,
+                    containerColor = PulsarRed.copy(alpha = 0.18f),
+                    borderColor = PulsarRed,
+                    onClick = {
+                        confirmExit = false
+                        onExitApp()
+                    })
+            }
 
-        Surface(
-            onClick = onBikeClick,
-            shape = RoundedCornerShape(10.dp),
-            color = CockpitSurface,
-            border = BorderStroke(1.dp, CockpitBorder),
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PulsingDot(color = bikeActionColor, size = 6.dp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = bikeActionText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = bikeActionColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+            !isBleConnected -> {
+                val actionText = if (isBleConnecting) {
+                    stringResource(R.string.status_connecting)
+                } else {
+                    stringResource(R.string.action_connect_bike)
+                }
+                Surface(
+                    onClick = onBikeClick,
+                    shape = RoundedCornerShape(10.dp),
+                    color = CockpitSurface,
+                    border = BorderStroke(1.dp, PulsarAmber.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PulsingDot(color = PulsarAmber, size = 6.dp)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = actionText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = PulsarAmber,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = FeatherIcons.ChevronRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = TextSecondary
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                HudCircleButton(
+                    onClick = { confirmExit = true },
+                    contentDescription = stringResource(R.string.action_exit),
+                    size = 44.dp,
+                    borderColor = PulsarAmber.copy(alpha = 0.45f)
+                ) {
+                    Icon(
+                        imageVector = FeatherIcons.Power,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = PulsarAmber
                     )
                 }
-                Icon(
-                    imageVector = FeatherIcons.ChevronRight,
-                    contentDescription = null,
-                    modifier = Modifier.size(12.dp),
-                    tint = TextSecondary
-                )
+            }
+
+            else -> {
+                FooterExitPill(
+                    label = stringResource(R.string.action_exit),
+                    contentColor = TextSecondary,
+                    containerColor = CockpitSurface,
+                    borderColor = CockpitBorder,
+                    iconTint = PulsarAmber,
+                    onClick = { confirmExit = true })
             }
         }
+    }
+}
 
-        Spacer(modifier = Modifier.width(6.dp))
-
-        HudCircleButton(
-            onClick = onExitApp,
-            contentDescription = stringResource(R.string.action_exit),
-            size = 34.dp,
-            borderColor = PulsarAmber.copy(alpha = 0.4f)
+@Composable
+private fun FooterExitPill(
+    label: String,
+    contentColor: Color,
+    containerColor: Color,
+    borderColor: Color,
+    iconTint: Color = contentColor,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
         ) {
             Icon(
                 imageVector = FeatherIcons.Power,
                 contentDescription = null,
-                modifier = Modifier.size(14.dp),
-                tint = PulsarAmber
+                modifier = Modifier.size(15.dp),
+                tint = iconTint
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = contentColor,
+                maxLines = 1
             )
         }
     }
@@ -711,6 +838,7 @@ private fun RiderEdgeTab(
     isLandscape: Boolean,
     bikeName: String,
     isBleConnected: Boolean,
+    isBleConnecting: Boolean,
     mediaInfo: MediaTrackInfo,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -720,8 +848,8 @@ private fun RiderEdgeTab(
     } else {
         stringResource(R.string.cd_rotate_screen)
     }
-    val tabHeight = if (isLandscape) 36.dp else 32.dp
-    val textMaxWidth = if (isLandscape) 80.dp else 64.dp
+    val tabHeight = if (isLandscape) 48.dp else 44.dp
+    val textMaxWidth = if (isLandscape) 96.dp else 72.dp
 
     Surface(
         onClick = onClick,
@@ -732,26 +860,27 @@ private fun RiderEdgeTab(
             .height(tabHeight)
             .semantics { contentDescription = edgeTabDesc }) {
         Row(
-            modifier = Modifier.padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+            modifier = Modifier.padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val pillDotColor = when {
                 isBleConnected -> PulsarGreen
+                isBleConnecting -> PulsarAmber
                 mediaInfo.isPlaying -> CockpitAccent
                 else -> TextTertiary
             }
             PulsingDot(color = pillDotColor, size = 6.dp)
-            Spacer(modifier = Modifier.width(5.dp))
+            Spacer(modifier = Modifier.width(6.dp))
 
             val isTrackShown = mediaInfo.isPlaying && mediaInfo.title.isNotEmpty()
             if (isTrackShown) {
                 Icon(
                     imageVector = FeatherIcons.Music,
                     contentDescription = null,
-                    modifier = Modifier.size(11.dp),
+                    modifier = Modifier.size(12.dp),
                     tint = CockpitAccent
                 )
-                Spacer(modifier = Modifier.width(3.dp))
+                Spacer(modifier = Modifier.width(4.dp))
             }
             Text(
                 text = if (isTrackShown) mediaInfo.title else bikeName,
@@ -768,7 +897,7 @@ private fun RiderEdgeTab(
             Icon(
                 imageVector = FeatherIcons.ChevronRight,
                 contentDescription = null,
-                modifier = Modifier.size(11.dp),
+                modifier = Modifier.size(12.dp),
                 tint = TextSecondary
             )
         }
@@ -786,11 +915,17 @@ private fun PulsingDot(
         ), label = "dotAlpha"
     )
 
-    Box(
-        modifier = modifier
-            .size(size)
-            .graphicsLayer { this.alpha = alpha }
-            .background(color, CircleShape))
+    Box(modifier = modifier
+        .size(size)
+        .graphicsLayer { this.alpha = alpha }
+        .background(color, CircleShape))
+}
+
+private fun formatTimer(seconds: Int): String {
+    val safe = seconds.coerceAtLeast(0)
+    val m = safe / 60
+    val s = safe % 60
+    return "$m:${if (s < 10) "0$s" else "$s"}"
 }
 
 @Preview(
@@ -803,13 +938,17 @@ private fun PulsingDot(
 private fun CockpitHudLandscapePreview() {
     MyPulsarTheme {
         CockpitHud(
-            bikeName = stringResource(R.string.bike_name), mediaInfo = MediaTrackInfo(
+            bikeName = stringResource(R.string.bike_name),
+            bikeStatus = stringResource(R.string.status_linked),
+            isBleConnected = true,
+            mediaInfo = MediaTrackInfo(
                 title = "Blinding Lights",
                 artist = "The Weeknd",
                 isPlaying = true,
                 progress = 0.45f,
                 currentPosition = "1:38",
                 totalDuration = "3:20",
+                durationSec = 200,
                 source = "SPOTIFY"
             )
         )

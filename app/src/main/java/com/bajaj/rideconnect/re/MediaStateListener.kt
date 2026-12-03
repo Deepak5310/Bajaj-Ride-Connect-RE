@@ -323,6 +323,7 @@ class MediaStateListener(context: Context) {
             totalDuration = if (totalDurationSec > 0) formatSeconds(totalDurationSec) else context.getString(
                 R.string.media_time_unknown
             ),
+            durationSec = totalDurationSec,
             source = sourceLabel,
             albumArt = artwork,
             hasPermission = true

@@ -198,6 +198,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         bikeName = bikeNameText,
                         bikeStatus = bikeStatusText,
                         isBleConnected = bleState.isConnected,
+                        isBleConnecting = bleState.isConnecting,
                         mediaInfo = mediaInfo,
                         onExpandedChanged = { expanded ->
                             isExpanded = expanded
