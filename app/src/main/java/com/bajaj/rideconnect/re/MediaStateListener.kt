@@ -260,6 +260,14 @@ class MediaStateListener(context: Context) {
         return clampedPosSec to progress
     }
 
+    fun syncActiveMedia() {
+        if (activeController != null) {
+            syncMetadata()
+        } else {
+            refreshMediaSessions()
+        }
+    }
+
     fun syncMetadata() {
         val controller = activeController ?: return
         val metadata = controller.metadata
@@ -552,7 +560,7 @@ class MediaStateListener(context: Context) {
                 }
             } else {
                 if (newNibble != activeVolumeTenths) {
-                    val isUp = if (activeVolumeTenths >= 0) newNibble > activeVolumeTenths else true
+                    val isUp = activeVolumeTenths < 0 || newNibble > activeVolumeTenths
                     lastHandlebarDirectionUp = isUp
                     lastHandlebarActionTimestamp = now
                     lastClusterSetTimestamp = now
