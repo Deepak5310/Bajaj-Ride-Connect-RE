@@ -12,6 +12,6 @@
     <string name="controls_replay">Replay</string>
     <string name="controls_prev">Back</string>
     <string name="controls_next">Next</string>
-    <string name="controls_return">Return to live</string>
+    <string name="controls_return">Live</string>
     <string name="controls_clear">Clear recording</string>
 </resources>

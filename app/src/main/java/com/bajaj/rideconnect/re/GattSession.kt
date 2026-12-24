@@ -9,11 +9,13 @@ internal class GattSession(
     private val setTimeout: (Long?) -> Unit,
     private val onReady: () -> Unit,
     private val onFailure: (String) -> Unit,
-    private val monitor: ControlMonitor? = null
+    private val monitor: ControlMonitor? = null,
+    private val onAck: () -> Unit = {}
 ) {
     enum class Step { CONNECT, MTU, DISCOVER, SUBSCRIBE, BASELINE }
 
     val controls = ControlDecoder()
+    val acks = ControlAcks()
     private var waitingFor: Step? = Step.CONNECT
     private var closed = false
     private val pending = linkedMapOf<UUID, ByteArray>()
@@ -70,8 +72,9 @@ internal class GattSession(
         if (!ready) return null
         val event = controls.decode(data)
         monitor?.observe(data, baseline = false, event = event)
-        if (monitor?.monitorOnly == true) return null
-        return event?.takeIf { it.hasAction() }
+        if (monitor?.monitorOnly == true || event == null || !event.hasAction()) return null
+        if (acks.receive(event, data)) onAck()
+        return event
     }
 
     fun enqueue(uuid: UUID, frame: ByteArray) {

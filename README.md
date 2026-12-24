@@ -111,6 +111,21 @@ Service UUID: 0010676e-6972-6565-6e69-676e4543544f
 
 ---
 
+### Control receipts and timing
+
+A baseline read primes each connection. For button counters, only a single step
+(including 255 to 0) counts as a press. Jumps or conflicting actions reset the
+baseline without triggering commands. If both skip counters advance together,
+Next wins. Handlebar skips require 2.8 seconds between commands in the same
+direction and 4 seconds when switching direction. HUD taps bypass this guard.
+
+The compact 55-byte `0210` frame echoes the reject request at byte 5 and the
+Next/Previous counters at bytes 9 and 10. Play, Pause and Stop increment bytes
+7, 8 and 11 respectively. These indicate receipt, not successful phone execution.
+Monitor only consumes input without advancing these counters. Byte 4 remains
+the inverse active-call flag. The 89-byte V2 layout uses different offsets and
+needs separate firmware verification.
+
 ## Handlebar diagnostics (debug builds only)
 
 While parked, open the HUD gear and scroll down to **Handlebar diagnostics**.

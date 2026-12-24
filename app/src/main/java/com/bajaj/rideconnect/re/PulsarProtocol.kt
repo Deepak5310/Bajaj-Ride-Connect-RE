@@ -29,13 +29,14 @@ object PulsarProtocol {
         val messages: Int = 0
     )
 
-    fun buildCompactTelemetryFrame(
+    internal fun buildCompactTelemetryFrame(
         batteryPercent: Int,
         signalBars: Int,
         volumeLevel: Int = 5,
         isHeadset: Boolean = false,
         seqCounter: Byte = 0,
-        alerts: Alerts = Alerts()
+        alerts: Alerts = Alerts(),
+        acks: ControlAcks? = null
     ): ByteArray {
         val frame = ByteArray(55)
         val headsetBit = if (isHeadset) 1 else 0
@@ -46,6 +47,7 @@ object PulsarProtocol {
         frame[1] = ((batteryLevel shl 3) or alerts.call.code).toByte()
         frame[2] = (signalBars.coerceIn(0, 4) and 0x07).toByte()
         if (alerts.call == Call.ACTIVE) frame[3] = 1 else frame[4] = 1
+        acks?.writeTo(frame)
         frame[13] = alerts.missed.coerceIn(0, 255).toByte()
         frame[15] = alerts.messages.coerceIn(0, 255).toByte()
         if (alerts.call != Call.IDLE && !alerts.caller.isNullOrBlank()) {
@@ -149,6 +151,7 @@ object PulsarProtocol {
         val musicPause: Boolean = false,
         val musicNext: Boolean = false,
         val musicPrev: Boolean = false,
+        val bothSkips: Boolean = false,
         val musicStop: Boolean = false,
         val volumeChanged: Boolean = false,
         val volumeLevel: Int = 0

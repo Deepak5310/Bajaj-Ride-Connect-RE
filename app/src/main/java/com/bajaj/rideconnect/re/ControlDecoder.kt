@@ -24,17 +24,33 @@ internal class ControlDecoder {
         if (previous == null) return null
 
         fun delta(index: Int) = (data[index] - previous[index]) and 0xFF
-        val next = delta(8) != 0
-        // Require an unambiguous single press for call control, including 255 -> 0.
+        // Rebase on a jump or reset. A single 255 -> 0 step is a valid press.
+        if (delta(1) > 1 || delta(2) > 1 || delta(3) > 1 || (6..10).any { delta(it) > 1 }) {
+            return HandlebarEvent()
+        }
+        val answer = delta(1) == 1
+        val reject = delta(2) == 1
+        val play = delta(6) == 1
+        val pause = delta(7) == 1
+        val next = delta(8) == 1
+        val prev = delta(9) == 1
+        val stop = delta(10) == 1
+        val media = play || pause || next || prev || stop
+        if (answer || reject || delta(3) != 0) {
+            if (answer == reject || delta(3) != 0 || media) return HandlebarEvent()
+            return HandlebarEvent(acceptCall = answer, rejectOrDismiss = reject)
+        }
+        val ambiguous = (play && pause) || ((play || pause) && (next || prev || stop)) ||
+            (stop && (next || prev))
+        if (ambiguous) return HandlebarEvent()
         return HandlebarEvent(
-            acceptCall = delta(1) == 1 && delta(2) == 0,
-            rejectOrDismiss = delta(2) == 1 && delta(1) == 0,
-            musicPlay = delta(6) != 0,
-            musicPause = delta(7) != 0,
+            musicPlay = play,
+            musicPause = pause,
             musicNext = next,
-            musicPrev = !next && delta(9) != 0,
-            musicStop = delta(10) != 0,
-            volumeChanged = volumeChanged,
+            musicPrev = !next && prev,
+            bothSkips = next && prev,
+            musicStop = stop,
+            volumeChanged = volumeChanged && volNibble <= 10,
             volumeLevel = volNibble
         )
     }

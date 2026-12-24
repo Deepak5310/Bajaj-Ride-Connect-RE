@@ -29,10 +29,18 @@ internal class VolumeSync(initialLevel: Int) {
 
 internal class TrackSkips(private val next: () -> Unit, private val previous: () -> Unit) {
     private var lastSkip: Long? = null
+    private var lastForward = false
+
+    fun reset() {
+        lastSkip = null
+    }
 
     fun dispatch(forward: Boolean, now: Long) {
         val last = lastSkip
-        if (last != null && now - last < 250L) return
+        // Match the original handlebar guard. HUD taps bypass this filter.
+        val quietPeriod = if (lastForward == forward) 2_800L else 4_000L
+        if (last != null && now - last < quietPeriod) return
+        lastForward = forward
         lastSkip = now
         if (forward) next() else previous()
     }

@@ -65,6 +65,7 @@ class PulsarBleManager(context: Context) {
     private val _connectionState = MutableStateFlow(BleConnectionState())
     val connectionState: StateFlow<BleConnectionState> = _connectionState.asStateFlow()
 
+    internal var onControlAck: (() -> Unit)? = null
     internal var onBondChanged: (() -> Unit)? = null
     var handlebarListener: ((PulsarProtocol.HandlebarEvent) -> Unit)? = null
 
@@ -374,7 +375,8 @@ class PulsarBleManager(context: Context) {
                 _connectionState.value = _connectionState.value.copy(phase = LinkPhase.LINKED)
             },
             onFailure = ::recover,
-            monitor = monitor
+            monitor = monitor,
+            onAck = { onControlAck?.invoke() }
         )
         session?.connect()
     }
@@ -509,7 +511,7 @@ class PulsarBleManager(context: Context) {
         telemetrySeq++
         link.enqueue(
             CHAR_TELEMETRY_UUID, PulsarProtocol.buildCompactTelemetryFrame(
-                batteryPercent, signalBars, volumeLevel, isHeadset, telemetrySeq, alerts
+                batteryPercent, signalBars, volumeLevel, isHeadset, telemetrySeq, alerts, link.acks
             )
         )
     }

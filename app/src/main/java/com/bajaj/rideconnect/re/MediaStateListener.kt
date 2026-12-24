@@ -392,6 +392,11 @@ class MediaStateListener(context: Context) {
         scheduleMetadataRefresh()
     }
 
+    fun onClusterConnected() {
+        skips.reset()
+        onSystemVolumeChanged()
+    }
+
     fun handleHandlebarEvent(ev: PulsarProtocol.HandlebarEvent) {
         if (ev.volumeChanged) {
             val changed = volume.fromCluster(

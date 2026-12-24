@@ -68,8 +68,14 @@ class MediaSyncTest {
         assertNull(decoder.decode(packet))
         skips.dispatch(forward = false, now = 5_120)
         assertEquals(listOf("previous"), commands)
-        skips.dispatch(forward = true, now = 5_250)
-        assertEquals(listOf("previous", "next"), commands)
+        skips.dispatch(forward = false, now = 7_799)
+        skips.dispatch(forward = true, now = 8_999)
+        assertEquals(listOf("previous"), commands)
+        skips.dispatch(forward = true, now = 9_000)
+        skips.dispatch(forward = true, now = 11_800)
+        skips.reset()
+        skips.dispatch(forward = false, now = 11_900)
+        assertEquals(listOf("previous", "next", "next", "previous"), commands)
     }
 
     @Test

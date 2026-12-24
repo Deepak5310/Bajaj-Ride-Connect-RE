@@ -114,15 +114,18 @@ private class DebugMonitor(context: Context) : ControlMonitor {
                     }
                 ) { Text(stringResource(if (saved.isEmpty()) R.string.controls_demo else R.string.controls_replay)) }
             } else {
-                TextButton(onClick = { index-- }, enabled = index > 0) { Text(stringResource(R.string.controls_prev)) }
-                TextButton(onClick = { index++ }, enabled = index < replay.lastIndex) {
+                TextButton(onClick = { index-- }, modifier = Modifier.weight(1f), enabled = index > 0) {
+                    Text(stringResource(R.string.controls_prev))
+                }
+                TextButton(onClick = { replay = emptyList() }, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.controls_return))
+                }
+                TextButton(onClick = { index++ }, modifier = Modifier.weight(1f), enabled = index < replay.lastIndex) {
                     Text(stringResource(R.string.controls_next))
                 }
             }
         }
-        if (replay.isNotEmpty()) {
-            TextButton(onClick = { replay = emptyList() }) { Text(stringResource(R.string.controls_return)) }
-        } else if (saved.isNotEmpty() && !recording) {
+        if (replay.isEmpty() && saved.isNotEmpty() && !recording) {
             TextButton(onClick = { save("") }) { Text(stringResource(R.string.controls_clear)) }
         }
     }

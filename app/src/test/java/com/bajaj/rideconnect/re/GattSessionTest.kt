@@ -21,7 +21,8 @@ class GattSessionTest {
     private var acceptWrites = true
     private val baseline = ByteArray(20).apply { this[8] = 12 }
 
-    private fun newLink(monitor: ControlMonitor? = null): GattSession = GattSession(
+    private fun newLink(monitor: ControlMonitor? = null, onAck: () -> Unit = {}): GattSession = GattSession(
+        onAck = onAck,
         monitor = monitor,
         start = {
             steps.add(it)
@@ -220,18 +221,88 @@ class GattSessionTest {
             override fun close() = Unit
             @Composable override fun Panel() = Unit
         }
-        val link = newLink(monitor)
+        var acks = 0
+        val link = newLink(monitor) { acks++ }
         assertNull(link.notification(baseline))
         link.handshake()
         link.baseline(baseline, true)
-        val frame = baseline.copyOf().apply { this[0] = 3; this[1]++; this[8]++ }
+        val frame = baseline.copyOf()
+        frame[0] = 3
+        frame[8]++
         assertNull(link.notification(frame))
+        frame[1]++
+        assertNull(link.notification(frame))
+        assertEquals(0, acks)
         monitor.monitorOnly = false
         assertNull(link.notification(frame))
         frame[7]++
         val event = requireNotNull(link.notification(frame))
         assertTrue(event.musicPause)
         assertFalse(event.acceptCall || event.musicNext || event.volumeChanged)
-        assertEquals(listOf(true, false, false, false), observed)
+        assertEquals(listOf(true, false, false, false, false), observed)
+        assertEquals(1, acks)
+        frame[9]++
+        assertTrue(requireNotNull(link.notification(frame)).musicPrev)
+        val status = PulsarProtocol.buildCompactTelemetryFrame(70, 2, acks = link.acks)
+        assertEquals(0, status[9].toInt())
+    }
+
+    @Test
+    fun compactAcksFollowOnlyFreshCommandsAndResetWithLink() {
+        var changes = 0
+        fun readyLink() = newLink(onAck = { changes++ }).apply {
+            handshake()
+            baseline(baseline, true)
+        }
+        val link = readyLink()
+        val input = baseline.copyOf()
+        fun press(index: Int) {
+            input[index]++
+            assertTrue(link.notification(input)?.hasAction() == true)
+            assertNull(link.notification(input))
+        }
+        fun frame(session: GattSession) = PulsarProtocol.buildCompactTelemetryFrame(
+            62, 3, seqCounter = 44, acks = session.acks
+        )
+        assertEquals(0, changes)
+        press(1)
+        assertEquals(0, changes)
+        press(2)
+        press(6)
+        press(7)
+        press(6)
+        press(8)
+        press(9)
+        press(10)
+        assertEquals(7, changes)
+        val data = frame(link)
+        assertEquals(55, data.size)
+        assertEquals(1, data[4].toInt())
+        assertEquals(listOf(1, 0, 2, 1, 13, 1, 1), data.slice(5..11).map { it.toInt() })
+        assertEquals(44, data[54].toInt())
+        input[8] = 0
+        assertNull(link.notification(input))
+        assertEquals(7, changes)
+        assertEquals(13, frame(link)[9].toInt())
+        assertTrue(frame(readyLink()).slice(5..11).all { it.toInt() == 0 })
+    }
+
+    @Test
+    fun simultaneousSkipCountersAcknowledgeBothAndPressNextOnce() {
+        val link = newLink()
+        link.handshake()
+        link.baseline(baseline, true)
+        val input = baseline.copyOf().apply {
+            this[8]++
+            this[9]++
+        }
+        val event = requireNotNull(link.notification(input))
+        assertTrue(event.musicNext)
+        assertFalse(event.musicPrev)
+        val frame = ByteArray(55)
+        link.acks.writeTo(frame)
+        assertEquals(input[8], frame[9])
+        assertEquals(input[9], frame[10])
+        assertNull(link.notification(input))
     }
 }

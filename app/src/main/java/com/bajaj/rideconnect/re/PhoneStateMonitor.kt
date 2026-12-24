@@ -101,7 +101,8 @@ class PhoneStateMonitor(
         }
     }
 
-    private fun triggerImmediateUpdate() {
+    internal fun triggerImmediateUpdate() {
+        if (!isRunning) return
         handler.removeCallbacks(heartbeatRunnable)
         handler.post(heartbeatRunnable)
     }

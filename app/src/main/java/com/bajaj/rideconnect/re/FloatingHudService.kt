@@ -73,6 +73,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
         rideBridge = RideBridge(this, bleManager, phoneStateMonitor)
         bleManager.onBondChanged = rideBridge::bind
+        bleManager.onControlAck = phoneStateMonitor::triggerImmediateUpdate
         bleManager.handlebarListener = { ev ->
             if (ev.acceptCall || ev.rejectOrDismiss) {
                 val handled = rideBridge.handleButton(ev.acceptCall)
@@ -95,7 +96,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         lifecycleScope.launch {
             bleManager.connectionState.collect { state ->
                 if (state.isConnected) {
-                    mediaStateListener.onSystemVolumeChanged()
+                    mediaStateListener.onClusterConnected()
                     phoneStateMonitor.start()
                     mediaStateListener.refreshMediaSessions()
                 } else {

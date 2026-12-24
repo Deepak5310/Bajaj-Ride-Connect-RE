@@ -215,4 +215,43 @@ class PulsarProtocolTest {
         packet[2]++
         assertNull(ControlDecoder().decode(packet))
     }
+
+    @Test
+    fun jumpsAndConflictingActionsRebaseWithoutTriggering() {
+        val frame = ByteArray(20)
+        frame[8] = 13
+        decoder.decode(frame)
+        frame[8] = 0
+        assertFalse(requireNotNull(decoder.decode(frame)).hasAction())
+        frame[8]++
+        assertTrue(requireNotNull(decoder.decode(frame)).musicNext)
+        frame[7] = 3
+        assertFalse(requireNotNull(decoder.decode(frame)).hasAction())
+        frame[6]++
+        frame[7]++
+        assertFalse(requireNotNull(decoder.decode(frame)).hasAction())
+        frame[1]++
+        frame[9]++
+        assertFalse(requireNotNull(decoder.decode(frame)).hasAction())
+        frame[2]++
+        frame[3]++
+        assertFalse(requireNotNull(decoder.decode(frame)).hasAction())
+        frame[6]++
+        assertTrue(requireNotNull(decoder.decode(frame)).musicPlay)
+    }
+
+    @Test
+    fun singleStepsWrapAndAckAtByteBoundaries() {
+        val frame = ByteArray(20)
+        val acks = ControlAcks()
+        decoder.decode(frame)
+        repeat(256) {
+            frame[6]++
+            val event = requireNotNull(decoder.decode(frame))
+            assertTrue(event.musicPlay)
+            assertTrue(acks.receive(event, frame))
+            val status = PulsarProtocol.buildCompactTelemetryFrame(80, 2, acks = acks)
+            assertEquals(frame[6], status[7])
+        }
+    }
 }
