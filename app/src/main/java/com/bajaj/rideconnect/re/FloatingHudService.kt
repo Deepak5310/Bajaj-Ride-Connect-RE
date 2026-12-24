@@ -75,22 +75,24 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             mediaStateListener.handleHandlebarEvent(ev)
         }
 
-        bleManager.onConnectedListener = {
-            mediaStateListener.onSystemVolumeChanged()
-            phoneStateMonitor.triggerImmediateUpdate()
-            mediaStateListener.refreshMediaSessions()
-        }
-
         mediaStateListener.bleMediaSender =
             BleMediaSender { title, artist, album, pos, dur, state ->
                 bleManager.sendMedia(title, artist, album, pos, dur, state)
             }
 
-        mediaStateListener.onVolumeChangedExternally = { requestedNibble ->
-            phoneStateMonitor.sendImmediateVolumeTelemetry(requestedNibble)
-        }
+        mediaStateListener.onVolumeChangedExternally = phoneStateMonitor::dispatchTelemetry
 
-        phoneStateMonitor.start()
+        lifecycleScope.launch {
+            bleManager.connectionState.collect { state ->
+                if (state.isConnected) {
+                    mediaStateListener.onSystemVolumeChanged()
+                    phoneStateMonitor.start()
+                    mediaStateListener.refreshMediaSessions()
+                } else {
+                    phoneStateMonitor.stop()
+                }
+            }
+        }
 
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)

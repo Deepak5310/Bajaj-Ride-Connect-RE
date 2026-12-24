@@ -11,7 +11,6 @@ import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.util.Log
 import androidx.core.content.ContextCompat
 
 class PhoneStateMonitor(
@@ -23,40 +22,26 @@ class PhoneStateMonitor(
     private val context: Context = context.applicationContext
     private val handler = Handler(Looper.getMainLooper())
 
-    var batteryPercent: Int = -1
-        private set
+    private var battery = BatteryReading()
     private var isRunning = false
-    private var stateReceiverRegistered = false
-    private var volumeObserver: ContentObserver? = null
+    private val volumeObserver = object : ContentObserver(handler) {
+        override fun onChange(selfChange: Boolean) {
+            if (isRunning) mediaStateListener.onSystemVolumeChanged()
+        }
+    }
 
     private val stateReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            intent ?: return
-            if (intent.action == Intent.ACTION_BATTERY_CHANGED) {
-                val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-                val parsed = parseBatteryPercent(level, scale)
-                if (parsed >= 0) batteryPercent = parsed
+        override fun onReceive(context: Context, intent: Intent) {
+            if (isRunning && intent.action == Intent.ACTION_BATTERY_CHANGED && readBattery(intent)) {
                 triggerImmediateUpdate()
             }
         }
     }
 
-    private fun parseBatteryPercent(level: Int, scale: Int): Int = if (level >= 0 && scale > 0) {
-        ((level / scale.toFloat()) * 100).toInt().coerceIn(0, 100)
-    } else {
-        -1
-    }
-
-    private fun readDirectBatteryPercent(): Int {
-        try {
-            val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
-            val capacity = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
-            if (capacity in 0..100) return capacity
-        } catch (_: Exception) {
-        }
-        return 85
-    }
+    private fun readBattery(intent: Intent): Boolean = battery.update(
+        intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
+        intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+    )
 
     private fun isHeadsetConnected(): Boolean {
         try {
@@ -69,16 +54,18 @@ class PhoneStateMonitor(
         }
     }
 
-    private fun dispatchTelemetry(volumeLevel: Int = mediaStateListener.activeVolumeLevel) {
-        if (!bleManager.connectionState.value.isConnected) return
-        val currentBattery = if (batteryPercent >= 0) batteryPercent else readDirectBatteryPercent()
-        val isHeadset = isHeadsetConnected()
-
+    fun dispatchTelemetry(volumeLevel: Int = mediaStateListener.activeVolumeLevel) {
+        if (!isRunning || !bleManager.connectionState.value.isConnected) return
+        if (battery.percent == null) {
+            val manager = context.getSystemService(BatteryManager::class.java)
+            val capacity = manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: return
+            battery.update(capacity, 100)
+        }
         bleManager.sendTelemetry(
-            batteryPercent = currentBattery,
+            batteryPercent = battery.percent ?: return,
             signalBars = DUMMY_SIGNAL_BARS,
-            volumeLevel = volumeLevel.coerceIn(0, 10),
-            isHeadset = isHeadset
+            volumeLevel = volumeLevel,
+            isHeadset = isHeadsetConnected()
         )
     }
 
@@ -91,92 +78,34 @@ class PhoneStateMonitor(
         }
     }
 
-    fun triggerImmediateUpdate() {
+    private fun triggerImmediateUpdate() {
         handler.removeCallbacks(heartbeatRunnable)
         handler.post(heartbeatRunnable)
     }
 
-    fun sendImmediateVolumeTelemetry(volLevel: Int) {
-        dispatchTelemetry(volLevel)
-    }
-
-    @Synchronized
-    private fun initStateReceiver() {
-        if (!stateReceiverRegistered) {
-            val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-            val sticky = ContextCompat.registerReceiver(
-                context, stateReceiver, filter, ContextCompat.RECEIVER_EXPORTED
-            )
-            stateReceiverRegistered = true
-            if (sticky != null) {
-                val level = sticky.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                val scale = sticky.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-                val parsed = parseBatteryPercent(level, scale)
-                if (parsed >= 0) batteryPercent = parsed
-            }
-            if (batteryPercent < 0) {
-                batteryPercent = readDirectBatteryPercent()
-            }
-        }
-    }
-
-    private fun registerVolumeObserver() {
-        if (volumeObserver == null) {
-            val observer = object : ContentObserver(handler) {
-                override fun onChange(selfChange: Boolean) {
-                    super.onChange(selfChange)
-                    mediaStateListener.onSystemVolumeChanged()
-                }
-            }
-            volumeObserver = observer
-            try {
-                context.contentResolver.registerContentObserver(
-                    Settings.System.CONTENT_URI, true, observer
-                )
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not register volume ContentObserver: ${e.message}")
-            }
-        }
-    }
-
-    @Synchronized
     fun start() {
-        if (!isRunning) {
-            isRunning = true
-            initStateReceiver()
-            registerVolumeObserver()
-            triggerImmediateUpdate()
-            Log.i(
-                TAG,
-                "PhoneStateMonitor started (battery=$batteryPercent%, dummySignal=$DUMMY_SIGNAL_BARS)"
-            )
-        }
+        if (isRunning) return
+        isRunning = true
+        val sticky = ContextCompat.registerReceiver(
+            context, stateReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        if (sticky != null) readBattery(sticky)
+        context.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver)
+        triggerImmediateUpdate()
     }
 
-    @Synchronized
     fun stop() {
+        if (!isRunning) return
         isRunning = false
         handler.removeCallbacks(heartbeatRunnable)
-        if (stateReceiverRegistered) {
-            try {
-                context.unregisterReceiver(stateReceiver)
-            } catch (_: Exception) {
-            }
-            stateReceiverRegistered = false
-        }
-        volumeObserver?.let {
-            try {
-                context.contentResolver.unregisterContentObserver(it)
-            } catch (_: Exception) {
-            }
-            volumeObserver = null
-        }
-        Log.i(TAG, "PhoneStateMonitor stopped.")
+        context.unregisterReceiver(stateReceiver)
+        context.contentResolver.unregisterContentObserver(volumeObserver)
+        battery = BatteryReading()
     }
 
     companion object {
-        private const val TAG = "PhoneStateMonitor"
-        const val DUMMY_SIGNAL_BARS = 4
+        private const val DUMMY_SIGNAL_BARS = 4
 
         private const val TYPE_BLE_HEADSET = 26
         private const val TYPE_BLE_SPEAKER = 27

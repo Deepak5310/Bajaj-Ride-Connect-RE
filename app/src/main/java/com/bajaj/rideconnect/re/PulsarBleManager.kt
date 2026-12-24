@@ -59,13 +59,12 @@ class PulsarBleManager(context: Context) {
 
     private var session: GattSession? = null
     private val operationTimeout = Runnable { session?.timeout() }
-    private var failedAddress: String? = null
+    private var scanBeforeDirectRetry = false
 
     private val _connectionState = MutableStateFlow(BleConnectionState())
     val connectionState: StateFlow<BleConnectionState> = _connectionState.asStateFlow()
 
     var handlebarListener: ((PulsarProtocol.HandlebarEvent) -> Unit)? = null
-    var onConnectedListener: (() -> Unit)? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -96,7 +95,7 @@ class PulsarBleManager(context: Context) {
     private val scanTimeoutRunnable = Runnable {
         if (isScanning) {
             Log.i(TAG, "BLE scan timed out after ${SCAN_TIMEOUT_MS}ms; scheduling retry...")
-            failedAddress = null
+            scanBeforeDirectRetry = false
             stopScan()
             scheduleReconnect()
         }
@@ -219,7 +218,7 @@ class PulsarBleManager(context: Context) {
     fun retryNow() {
         if (connectionState.value.busy || connectionState.value.isConnected) return
         retry.reset()
-        failedAddress = null
+        scanBeforeDirectRetry = false
         startScanOrConnect()
     }
 
@@ -247,7 +246,7 @@ class PulsarBleManager(context: Context) {
         val canScan = hasScanPermission()
         val savedMac = prefs.getString(KEY_LAST_MAC, null)
         // Skip direct connections for one scan after a failed handshake.
-        val paired = if (canScan && failedAddress != null) null else try {
+        val paired = if (canScan && scanBeforeDirectRetry) null else try {
             adapter.bondedDevices
         } catch (e: SecurityException) {
             Log.w(TAG, "SecurityException reading bonded devices: ${e.message}")
@@ -288,8 +287,12 @@ class PulsarBleManager(context: Context) {
         try {
             _connectionState.value = BleConnectionState(LinkPhase.SCANNING)
             Log.i(TAG, "Starting BLE scan for NS400Z peripheral...")
-            val scanSettings =
-                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+            val mode = if (retry.isBackingOff) {
+                ScanSettings.SCAN_MODE_BALANCED
+            } else {
+                ScanSettings.SCAN_MODE_LOW_LATENCY
+            }
+            val scanSettings = ScanSettings.Builder().setScanMode(mode).build()
             scanner.startScan(emptyList<ScanFilter>(), scanSettings, scanCallback)
             mainHandler.postDelayed(scanTimeoutRunnable, SCAN_TIMEOUT_MS)
         } catch (e: SecurityException) {
@@ -320,7 +323,6 @@ class PulsarBleManager(context: Context) {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             if (!isScanning) return
             val device = result.device
-            if (device.address == failedAddress) return
             var name = getDeviceName(device)
             if (name.isNullOrEmpty() && result.scanRecord != null) {
                 name = result.scanRecord?.deviceName
@@ -336,7 +338,7 @@ class PulsarBleManager(context: Context) {
 
         override fun onScanFailed(errorCode: Int) {
             if (!isScanning) return
-            failedAddress = null
+            scanBeforeDirectRetry = false
             Log.w(TAG, "BLE scan failed with errorCode=$errorCode")
             mainHandler.removeCallbacks(scanTimeoutRunnable)
             scheduleReconnect()
@@ -360,11 +362,10 @@ class PulsarBleManager(context: Context) {
                 if (delay != null) mainHandler.postDelayed(operationTimeout, delay)
             },
             onReady = {
-                failedAddress = null
+                scanBeforeDirectRetry = false
                 retry.reset()
                 prefs.edit { putString(KEY_LAST_MAC, deviceAddress) }
                 _connectionState.value = _connectionState.value.copy(phase = LinkPhase.LINKED)
-                onConnectedListener?.invoke()
             },
             onFailure = ::recover
         )
@@ -425,7 +426,7 @@ class PulsarBleManager(context: Context) {
     private fun recover(reason: String) {
         Log.w(TAG, reason)
         val state = _connectionState.value
-        failedAddress = state.deviceAddress.takeIf { state.phase == LinkPhase.CONNECTING }
+        scanBeforeDirectRetry = state.phase == LinkPhase.CONNECTING
         cleanupGattConnection()
         scheduleReconnect()
     }
@@ -454,7 +455,7 @@ class PulsarBleManager(context: Context) {
     private fun disconnect() {
         autoReconnect = false
         retry.reset()
-        failedAddress = null
+        scanBeforeDirectRetry = false
         mainHandler.removeCallbacks(reconnectRunnable)
         stopScan()
         cleanupGattConnection()

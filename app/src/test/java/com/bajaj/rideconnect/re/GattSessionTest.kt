@@ -171,4 +171,26 @@ class GattSessionTest {
         assertEquals(3, writes.size)
         assertEquals(1, failures.size)
     }
+
+    @Test
+    fun eightHoursOfMediaAndHeartbeatUpdatesStaySerialized() {
+        val link = newLink()
+        link.handshake()
+        link.baseline(baseline, true)
+        repeat(8 * 3600) { second ->
+            val count = writes.size
+            link.enqueue(media, byteArrayOf(second.toByte()))
+            val heartbeat = second % 4 == 0
+            if (heartbeat) link.enqueue(telemetry, byteArrayOf((second / 4).toByte()))
+            assertEquals(count + 1, writes.size)
+            link.written(media, true)
+            if (heartbeat) {
+                assertEquals(telemetry, writes.last().first)
+                link.written(telemetry, true)
+            }
+            assertNull(timeout)
+        }
+        assertEquals(36_000, writes.size)
+        assertTrue(failures.isEmpty())
+    }
 }
