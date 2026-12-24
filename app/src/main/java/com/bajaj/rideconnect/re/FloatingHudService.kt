@@ -24,6 +24,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
@@ -34,6 +35,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.bajaj.rideconnect.re.ui.cockpit.CockpitHud
 import com.bajaj.rideconnect.re.ui.theme.MyPulsarTheme
+import kotlinx.coroutines.launch
 
 class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
 
@@ -60,9 +62,9 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         savedStateRegistryController.performRestore(null)
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
 
+        bleManager = PulsarBleManager(this)
         startInForeground()
         mediaStateListener = MediaStateListener(this)
-        bleManager = PulsarBleManager(this)
         phoneStateMonitor = PhoneStateMonitor(this, bleManager, mediaStateListener)
 
         bleManager.handlebarListener = { ev ->
@@ -85,7 +87,6 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
 
         phoneStateMonitor.start()
-        bleManager.startScanOrConnect()
 
         initOverlay()
 
@@ -101,10 +102,8 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             stopSelf()
             return START_NOT_STICKY
         }
-        if (::mediaStateListener.isInitialized) {
-            mediaStateListener.refreshMediaSessions()
-        }
-        if (::bleManager.isInitialized && !bleManager.connectionState.value.isConnected) {
+        mediaStateListener.refreshMediaSessions()
+        if (bleManager.connectionState.value.phase != LinkPhase.RETRY) {
             bleManager.startScanOrConnect()
         }
         return START_STICKY
@@ -140,17 +139,23 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
         val notification = NotificationCompat.Builder(this, channelId)
             .setContentTitle(getString(R.string.notification_cockpit_title))
-            .setContentText(getString(R.string.notification_cockpit_desc))
+            .setOnlyAlertOnce(true)
             .setSmallIcon(R.drawable.ic_stat_pulsar).setContentIntent(pendingIntent)
             .addAction(0, getString(R.string.action_exit), stopPendingIntent).setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW).build()
+            .setPriority(NotificationCompat.PRIORITY_LOW)
 
-        ServiceCompat.startForeground(
-            this,
-            NOTIFICATION_ID,
-            notification,
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-        )
+        lifecycleScope.launch {
+            bleManager.connectionState.collect { state ->
+                val status = getString(state.phase.label)
+                val text = if (state.deviceName.isBlank()) status else
+                    getString(R.string.bike_connection, state.deviceName, status)
+                ServiceCompat.startForeground(
+                    this@FloatingHudService, NOTIFICATION_ID,
+                    notification.setContentText(text).build(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                )
+            }
+        }
     }
 
     private fun initOverlay() {
@@ -182,23 +187,16 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     val mediaInfo by mediaStateListener.mediaTrackInfo.collectAsState()
                     val bleState by bleManager.connectionState.collectAsState()
 
-                    val bikeNameText = if (bleState.isConnected) {
-                        bleState.deviceName.ifEmpty { stringResource(R.string.bike_name) }
-                    } else {
-                        stringResource(R.string.no_bike_connected)
+                    val bikeNameText = bleState.deviceName.ifEmpty {
+                        stringResource(if (bleState.isConnected) R.string.bike_name else R.string.no_bike_connected)
                     }
-
-                    val bikeStatusText = when {
-                        bleState.isConnected -> stringResource(R.string.status_linked)
-                        bleState.isConnecting -> stringResource(R.string.status_connecting)
-                        else -> stringResource(R.string.status_standby)
-                    }
+                    val bikeStatusText = stringResource(bleState.phase.label)
 
                     CockpitHud(
                         bikeName = bikeNameText,
                         bikeStatus = bikeStatusText,
                         isBleConnected = bleState.isConnected,
-                        isBleConnecting = bleState.isConnecting,
+                        isBleBusy = bleState.busy,
                         mediaInfo = mediaInfo,
                         onExpandedChanged = { expanded ->
                             isExpanded = expanded
@@ -219,6 +217,8 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                                     getString(R.string.toast_connected, bikeNameText),
                                     Toast.LENGTH_SHORT
                                 ).show()
+                            } else if (bleState.busy) {
+                                Toast.makeText(this@FloatingHudService, bikeStatusText, Toast.LENGTH_SHORT).show()
                             } else if (!bleManager.isBluetoothEnabled()) {
                                 bleManager.requestEnableBluetooth(this@FloatingHudService)
                             } else {
@@ -227,7 +227,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                                     getString(R.string.toast_connecting),
                                     Toast.LENGTH_SHORT
                                 ).show()
-                                bleManager.startScanOrConnect()
+                                bleManager.retryNow()
                             }
                         },
                         onExitApp = {

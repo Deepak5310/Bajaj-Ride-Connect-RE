@@ -42,7 +42,10 @@
 
     <!-- Foreground Service & Notification Channels -->
     <string name="notification_cockpit_title">Pulsar Cockpit</string>
-    <string name="notification_cockpit_desc">Cockpit HUD and BLE active</string>
+    <string name="status_off">BLUETOOTH OFF</string>
+    <string name="status_scanning">SCANNING</string>
+    <string name="status_retry">RETRY PENDING</string>
+    <string name="bike_connection">%1$s &#8226; %2$s</string>
     <string name="notification_channel_name">Pulsar Cockpit Service</string>
     <string name="notification_channel_desc">Maintains an active connection to the BLE cluster and HUD overlay</string>
 

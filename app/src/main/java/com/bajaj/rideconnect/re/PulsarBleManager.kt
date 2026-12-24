@@ -32,12 +32,23 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
+enum class LinkPhase(val label: Int) {
+    OFF(R.string.status_off),
+    STANDBY(R.string.status_standby),
+    SCANNING(R.string.status_scanning),
+    CONNECTING(R.string.status_connecting),
+    RETRY(R.string.status_retry),
+    LINKED(R.string.status_linked)
+}
+
 data class BleConnectionState(
-    val isConnected: Boolean = false,
-    val isConnecting: Boolean = false,
+    val phase: LinkPhase = LinkPhase.STANDBY,
     val deviceName: String = "",
     val deviceAddress: String = ""
-)
+) {
+    val isConnected: Boolean get() = phase == LinkPhase.LINKED
+    val busy: Boolean get() = phase == LinkPhase.CONNECTING || phase == LinkPhase.SCANNING
+}
 
 class PulsarBleManager(context: Context) {
 
@@ -57,7 +68,8 @@ class PulsarBleManager(context: Context) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    private var isScanning = false
+    private val isScanning get() = connectionState.value.phase == LinkPhase.SCANNING
+    private val retry = ReconnectDelay()
     private var autoReconnect = true
     private var telemetrySeq: Byte = 0
 
@@ -91,7 +103,7 @@ class PulsarBleManager(context: Context) {
 
     private val reconnectRunnable = Runnable {
         val current = _connectionState.value
-        if (!current.isConnected && !current.isConnecting && autoReconnect) {
+        if (current.phase == LinkPhase.RETRY && autoReconnect) {
             Log.i(TAG, "Triggering automatic cluster reconnect...")
             startScanOrConnect()
         }
@@ -100,7 +112,10 @@ class PulsarBleManager(context: Context) {
     private fun scheduleReconnect() {
         if (!autoReconnect) return
         mainHandler.removeCallbacks(reconnectRunnable)
-        mainHandler.postDelayed(reconnectRunnable, RECONNECT_DELAY_MS)
+        _connectionState.value = BleConnectionState(LinkPhase.RETRY)
+        val delay = retry.next()
+        Log.i(TAG, "Retry in ${delay}ms")
+        mainHandler.postDelayed(reconnectRunnable, delay)
     }
 
     private val prefs = this.context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -200,17 +215,24 @@ class PulsarBleManager(context: Context) {
         }
     }
 
+    fun retryNow() {
+        if (connectionState.value.busy || connectionState.value.isConnected) return
+        retry.reset()
+        failedAddress = null
+        startScanOrConnect()
+    }
+
     fun startScanOrConnect() {
         autoReconnect = true
         val adapter = getAdapter()
         if (adapter == null || !adapter.isEnabled) {
-            Log.e(TAG, "Bluetooth not available or disabled.")
+            Log.i(TAG, "Bluetooth not available or disabled.")
             disconnect()
             return
         }
 
         val current = _connectionState.value
-        if (current.isConnected || current.isConnecting || isScanning) {
+        if (current.isConnected || current.busy) {
             Log.d(TAG, "Already connected or connecting. Skipping scan/connect.")
             return
         }
@@ -261,7 +283,7 @@ class PulsarBleManager(context: Context) {
             return
         }
         try {
-            isScanning = true
+            _connectionState.value = BleConnectionState(LinkPhase.SCANNING)
             Log.i(TAG, "Starting BLE scan for NS400Z peripheral...")
             val scanSettings =
                 ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
@@ -269,10 +291,9 @@ class PulsarBleManager(context: Context) {
             mainHandler.postDelayed(scanTimeoutRunnable, SCAN_TIMEOUT_MS)
         } catch (e: SecurityException) {
             Log.w(TAG, "Scan permission revoked", e)
-            isScanning = false
+            _connectionState.value = BleConnectionState()
         } catch (e: RuntimeException) {
             Log.w(TAG, "Could not start scan: ${e.message}")
-            isScanning = false
             scheduleReconnect()
         }
     }
@@ -289,7 +310,7 @@ class PulsarBleManager(context: Context) {
                 Log.w(TAG, "Error stopping BLE scan: ${e.message}")
             }
         }
-        isScanning = false
+        if (isScanning) _connectionState.value = BleConnectionState()
     }
 
     private val scanCallback = object : ScanCallback() {
@@ -315,7 +336,6 @@ class PulsarBleManager(context: Context) {
             failedAddress = null
             Log.w(TAG, "BLE scan failed with errorCode=$errorCode")
             mainHandler.removeCallbacks(scanTimeoutRunnable)
-            isScanning = false
             scheduleReconnect()
         }
     }
@@ -325,7 +345,7 @@ class PulsarBleManager(context: Context) {
         if (session != null || !hasConnectPermission()) return
         val device = adapter.getRemoteDevice(deviceAddress)
         _connectionState.value = BleConnectionState(
-            isConnecting = true,
+            phase = LinkPhase.CONNECTING,
             deviceName = deviceName ?: getDeviceName(device).orEmpty(),
             deviceAddress = deviceAddress
         )
@@ -338,10 +358,9 @@ class PulsarBleManager(context: Context) {
             },
             onReady = {
                 failedAddress = null
+                retry.reset()
                 prefs.edit { putString(KEY_LAST_MAC, deviceAddress) }
-                _connectionState.value = _connectionState.value.copy(
-                    isConnecting = false, isConnected = true
-                )
+                _connectionState.value = _connectionState.value.copy(phase = LinkPhase.LINKED)
                 onConnectedListener?.invoke()
             },
             onFailure = ::recover
@@ -403,7 +422,7 @@ class PulsarBleManager(context: Context) {
     private fun recover(reason: String) {
         Log.w(TAG, reason)
         val state = _connectionState.value
-        failedAddress = state.deviceAddress.takeIf { state.isConnecting }
+        failedAddress = state.deviceAddress.takeIf { state.phase == LinkPhase.CONNECTING }
         cleanupGattConnection()
         scheduleReconnect()
     }
@@ -431,10 +450,12 @@ class PulsarBleManager(context: Context) {
 
     private fun disconnect() {
         autoReconnect = false
+        retry.reset()
         failedAddress = null
         mainHandler.removeCallbacks(reconnectRunnable)
         stopScan()
         cleanupGattConnection()
+        _connectionState.value = BleConnectionState(LinkPhase.OFF)
     }
 
     fun sendTelemetry(
@@ -605,7 +626,6 @@ class PulsarBleManager(context: Context) {
         private const val PREFS_NAME = "pulsar_ble_prefs"
         private const val KEY_LAST_MAC = "last_cluster_mac"
         private const val SCAN_TIMEOUT_MS = 20000L
-        private const val RECONNECT_DELAY_MS = 3500L
 
         private val SERVICE_UUID: UUID = UUID.fromString(PulsarProtocol.SERVICE_UUID)
         private val CHAR_TELEMETRY_UUID: UUID = UUID.fromString(PulsarProtocol.CHAR_TELEMETRY_UUID)

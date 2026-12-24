@@ -122,7 +122,7 @@ fun CockpitHud(
     bikeName: String = stringResource(R.string.no_bike_connected),
     bikeStatus: String = stringResource(R.string.status_standby),
     isBleConnected: Boolean = false,
-    isBleConnecting: Boolean = false,
+    isBleBusy: Boolean = false,
     mediaInfo: MediaTrackInfo = MediaTrackInfo(),
     onExpandedChanged: (Boolean) -> Unit = {},
     onPlayPauseToggle: () -> Unit = {},
@@ -158,7 +158,7 @@ fun CockpitHud(
                     bikeName = bikeName,
                     bikeStatus = bikeStatus,
                     isBleConnected = isBleConnected,
-                    isBleConnecting = isBleConnecting,
+                    isBleBusy = isBleBusy,
                     mediaInfo = mediaInfo,
                     onCollapse = { isManuallyCollapsed = true },
                     onPlayPauseToggle = onPlayPauseToggle,
@@ -175,7 +175,7 @@ fun CockpitHud(
                     isLandscape = isLandscape,
                     bikeName = bikeName,
                     isBleConnected = isBleConnected,
-                    isBleConnecting = isBleConnecting,
+                    isBleBusy = isBleBusy,
                     mediaInfo = mediaInfo,
                     onClick = {
                         if (isLandscape) {
@@ -194,7 +194,7 @@ private fun RiderDock(
     bikeName: String,
     bikeStatus: String,
     isBleConnected: Boolean,
-    isBleConnecting: Boolean,
+    isBleBusy: Boolean,
     mediaInfo: MediaTrackInfo,
     onCollapse: () -> Unit,
     onPlayPauseToggle: () -> Unit,
@@ -234,7 +234,7 @@ private fun RiderDock(
                     verticalAlignment = Alignment.CenterVertically) {
                     val dotColor = when {
                         isBleConnected -> PulsarGreen
-                        isBleConnecting -> PulsarAmber
+                        isBleBusy -> PulsarAmber
                         else -> TextTertiary
                     }
                     PulsingDot(color = dotColor, size = 7.dp)
@@ -252,7 +252,7 @@ private fun RiderDock(
                             style = MaterialTheme.typography.bodySmall,
                             color = when {
                                 isBleConnected -> PulsarGreen
-                                isBleConnecting -> PulsarAmber
+                                isBleBusy -> PulsarAmber
                                 else -> TextSecondary
                             }
                         )
@@ -291,7 +291,7 @@ private fun RiderDock(
             // Cockpit Footer Deck
             CockpitFooterDeck(
                 isBleConnected = isBleConnected,
-                isBleConnecting = isBleConnecting,
+                actionText = if (isBleBusy) bikeStatus else stringResource(R.string.action_connect_bike),
                 onBikeClick = onBikeClick,
                 onExitApp = onExitApp
             )
@@ -658,7 +658,7 @@ private fun MediaSeekbarSection(
 @Composable
 private fun CockpitFooterDeck(
     isBleConnected: Boolean,
-    isBleConnecting: Boolean,
+    actionText: String,
     onBikeClick: () -> Unit,
     onExitApp: () -> Unit,
     modifier: Modifier = Modifier
@@ -692,11 +692,6 @@ private fun CockpitFooterDeck(
             }
 
             !isBleConnected -> {
-                val actionText = if (isBleConnecting) {
-                    stringResource(R.string.status_connecting)
-                } else {
-                    stringResource(R.string.action_connect_bike)
-                }
                 Surface(
                     onClick = onBikeClick,
                     shape = RoundedCornerShape(10.dp),
@@ -838,7 +833,7 @@ private fun RiderEdgeTab(
     isLandscape: Boolean,
     bikeName: String,
     isBleConnected: Boolean,
-    isBleConnecting: Boolean,
+    isBleBusy: Boolean,
     mediaInfo: MediaTrackInfo,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -865,7 +860,7 @@ private fun RiderEdgeTab(
         ) {
             val pillDotColor = when {
                 isBleConnected -> PulsarGreen
-                isBleConnecting -> PulsarAmber
+                isBleBusy -> PulsarAmber
                 mediaInfo.isPlaying -> CockpitAccent
                 else -> TextTertiary
             }
