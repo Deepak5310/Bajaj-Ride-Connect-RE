@@ -82,6 +82,8 @@ Confirm the counters on your cluster with **Monitor only** before using live con
 ## Dedicated bike phone
 
 Google Maps handles navigation on the phone alongside the floating music controls.
+Drag the collapsed pill up or down along the screen edge. It remembers its relative
+position across rotations and app restarts. Tap it in landscape to reopen the dock.
 Notification access lets My Pulsar follow Android media sessions. The app uses
 media metadata for the HUD and the cluster.
 

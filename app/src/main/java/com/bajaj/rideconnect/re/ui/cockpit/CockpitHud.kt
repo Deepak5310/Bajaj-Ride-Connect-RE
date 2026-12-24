@@ -11,6 +11,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -54,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.bajaj.rideconnect.re.BleConnectionState
 import com.bajaj.rideconnect.re.ControlMonitor
 import com.bajaj.rideconnect.re.LinkPhase
+import com.bajaj.rideconnect.re.PillPosition
 import com.bajaj.rideconnect.re.R
 import com.bajaj.rideconnect.re.ui.theme.MyPulsarTheme
 import compose.icons.FeatherIcons
@@ -88,6 +92,8 @@ internal fun CockpitHud(
     monitor: ControlMonitor? = null,
     mediaInfo: MediaTrackInfo = MediaTrackInfo(),
     onExpandedChanged: (Boolean) -> Unit = {},
+    onPillDrag: (Float) -> Unit = {},
+    onPillDragEnd: () -> Unit = {},
     onPlayPauseToggle: () -> Unit = {},
     onSkipNext: () -> Unit = {},
     onSkipPrevious: () -> Unit = {},
@@ -142,7 +148,7 @@ internal fun CockpitHud(
                 BikeControls(connection, onBikeClick, onExitApp)
             }
         } else {
-            EdgeTab(isLandscape, connection, mediaInfo) {
+            EdgeTab(isLandscape, connection, mediaInfo, onPillDrag, onPillDragEnd) {
                 if (isLandscape) {
                     isManuallyCollapsed = false
                 } else {
@@ -283,7 +289,14 @@ private fun BikeControls(connection: BleConnectionState, onBikeClick: () -> Unit
 }
 
 @Composable
-private fun EdgeTab(landscape: Boolean, connection: BleConnectionState, track: MediaTrackInfo, onClick: () -> Unit) {
+private fun EdgeTab(
+    landscape: Boolean,
+    connection: BleConnectionState,
+    track: MediaTrackInfo,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onClick: () -> Unit
+) {
     val colors = MaterialTheme.colorScheme
     val description = stringResource(if (landscape) R.string.cd_expand_hud else R.string.cd_rotate_screen)
     val playing = track.isPlaying && track.title.isNotBlank()
@@ -292,10 +305,16 @@ private fun EdgeTab(landscape: Boolean, connection: BleConnectionState, track: M
         onClick = onClick,
         shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
         color = colors.background,
-        modifier = Modifier.height(48.dp).semantics {
-            contentDescription = description
-            stateDescription = status
-        }
+        modifier = Modifier.height(PillPosition.HEIGHT_DP.dp)
+            .draggable(
+                state = rememberDraggableState(onDrag),
+                orientation = Orientation.Vertical,
+                onDragStopped = { onDragEnd() }
+            )
+            .semantics {
+                contentDescription = description
+                stateDescription = status
+            }
     ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 8.dp),
