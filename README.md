@@ -73,7 +73,7 @@ Left switch block controls (based on Pulsar NS400Z):
 - [x] **Phone Battery Gauge**: Maps phone battery percentage to 0–4 bars (20% steps) in `0210`.
 - [x] **Persistent Auto-Reconnect**: Automatically caches paired cluster MAC address in `SharedPreferences`.
 - [x] **GATT Write Queue Protection**: Stale packet drop and auto-recovery on disconnects (`status=8`/`19`).
-- [x] **Floating Cockpit HUD**: 30% dynamic landscape dock alongside Google Maps (70% viewport).
+- [x] **Floating Cockpit HUD**: The dark landscape dock uses 30% of the screen alongside Google Maps, with a minimum width of 192 dp for the playback controls.
 
 ---
 
@@ -82,8 +82,8 @@ Left switch block controls (based on Pulsar NS400Z):
 Open the gear in the landscape HUD while parked. Connect a paired bike, then enable the
 features you want to share. Each switch defaults to off. The app saves the choices for
 one paired Bluetooth address. Enabling a feature on a different bike replaces the old
-selection. **Clear saved choices** works even when the bike is offline. The music icon
-returns to the media controls.
+selection. **Clear saved choices** works even when the bike is offline. Tap **X** to
+return to the media controls.
 
 | Switch | What the cluster receives | Limits |
 |---|---|---|

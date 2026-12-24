@@ -19,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.res.stringResource
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -208,16 +207,8 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     val mediaInfo by mediaStateListener.mediaTrackInfo.collectAsState()
                     val bleState by bleManager.connectionState.collectAsState()
 
-                    val bikeNameText = bleState.deviceName.ifEmpty {
-                        stringResource(if (bleState.isConnected) R.string.bike_name else R.string.no_bike_connected)
-                    }
-                    val bikeStatusText = stringResource(bleState.phase.label)
-
                     CockpitHud(
-                        bikeName = bikeNameText,
-                        bikeStatus = bikeStatusText,
-                        isBleConnected = bleState.isConnected,
-                        isBleBusy = bleState.busy,
+                        connection = bleState,
                         dismissCount = dismissCount,
                         sharingPanel = {
                             SharingPanel(rideBridge, mediaInfo.hasPermission, ::openNotificationListenerSettings)
@@ -241,7 +232,10 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                             if (bleState.isConnected) {
                                 Toast.makeText(
                                     this@FloatingHudService,
-                                    getString(R.string.toast_connected, bikeNameText),
+                                    getString(
+                                        R.string.toast_connected,
+                                        bleState.deviceName.ifBlank { getString(R.string.bike_name) }
+                                    ),
                                     Toast.LENGTH_SHORT
                                 ).show()
                             } else if (bleState.phase == LinkPhase.PERMISSION) {
@@ -250,7 +244,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 )
                             } else if (bleState.busy) {
-                                Toast.makeText(this@FloatingHudService, bikeStatusText, Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this@FloatingHudService, bleState.phase.label, Toast.LENGTH_SHORT).show()
                             } else if (!bleManager.isBluetoothEnabled()) {
                                 bleManager.requestEnableBluetooth(this@FloatingHudService)
                             } else {
@@ -301,8 +295,9 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         if (isLandscape && expanded) {
             val metrics = resources.displayMetrics
             val screenWidth = maxOf(metrics.widthPixels, metrics.heightPixels)
-            val panelWidthPx = (screenWidth * 0.30f).toInt()
-            params.width = panelWidthPx
+            // Two 48dp skip targets, a 56dp play target and 40dp of compact padding.
+            val minimumWidth = (192 * metrics.density).toInt()
+            params.width = (screenWidth * 0.30f).toInt().coerceAtLeast(minimumWidth)
             params.height = WindowManager.LayoutParams.MATCH_PARENT
             params.gravity = Gravity.START or Gravity.TOP
         } else {

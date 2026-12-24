@@ -91,4 +91,12 @@ class MediaSyncTest {
         val frame = PulsarProtocol.buildMediaFrame(null, null, null, -1, 72_000, 2)
         assertEquals(listOf(0, 0, 255, 255, 2), frame.takeLast(5).map { it.toInt() and 255 })
     }
+
+    @Test
+    fun playerAndSeekPreviewUseTheSameMinuteBoundaries() {
+        assertEquals("0:00", formatSeconds(0))
+        assertEquals("0:59", formatSeconds(59))
+        assertEquals("1:00", formatSeconds(60))
+        assertEquals("62:07", formatSeconds(3727))
+    }
 }

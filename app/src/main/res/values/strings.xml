@@ -2,33 +2,32 @@
     <!-- Application & Vehicle Identity -->
     <string name="app_name">My Pulsar</string>
     <string name="bike_name">PULSAR NS400Z</string>
-    <string name="no_bike_connected">NO BIKE</string>
 
     <!-- BLE Connection States -->
-    <string name="status_linked">LINKED</string>
-    <string name="status_connecting">CONNECTING</string>
-    <string name="status_standby">STANDBY</string>
+    <string name="status_linked">Connected</string>
+    <string name="status_connecting">Connecting</string>
+    <string name="status_standby">Ready to pair</string>
 
     <!-- Now-Playing Media Track & Playback -->
-    <string name="media_no_track">No Track Playing</string>
-    <string name="media_open_player">Open media player</string>
-    <string name="media_status_playing">PLAYING</string>
-    <string name="media_status_paused">PAUSED</string>
-    <string name="media_source_default">COCKPIT AUDIO</string>
+    <string name="media_no_track">Nothing playing</string>
+    <string name="media_open_player">Start music on your phone</string>
+    <string name="media_status_playing">Playing</string>
+    <string name="media_status_paused">Paused</string>
+    <string name="media_source_default">AUDIO</string>
     <string name="media_source_yt_music">YT MUSIC</string>
     <string name="media_source_metrolist">METROLIST</string>
     <string name="media_source_generic">MUSIC</string>
     <string name="media_time_unknown">--:--</string>
 
     <!-- Permissions & Onboarding -->
-    <string name="media_access_required">MEDIA ACCESS REQUIRED</string>
-    <string name="media_grant_access_desc">Tap to enable music control</string>
-    <string name="media_enable_access">ENABLE ACCESS</string>
+    <string name="media_access_required">Media controls</string>
+    <string name="media_grant_access_desc">Allow notification access to control music from the HUD.</string>
+    <string name="media_enable_access">Allow access</string>
 
     <!-- Actions & Navigation -->
-    <string name="action_connect_bike">CONNECT BIKE</string>
-    <string name="action_exit">EXIT</string>
-    <string name="action_confirm_exit">TAP TO EXIT</string>
+    <string name="action_connect_bike">Connect bike</string>
+    <string name="action_exit">Exit</string>
+    <string name="action_confirm_exit">Tap again to exit</string>
     <string name="toast_service_stopped">Ride Connect stopped</string>
 
     <!-- User Feedback & Toasts -->
@@ -42,16 +41,15 @@
 
     <!-- Foreground Service & Notification Channels -->
     <string name="notification_cockpit_title">Pulsar Cockpit</string>
-    <string name="status_off">BLUETOOTH OFF</string>
-    <string name="status_scanning">SCANNING</string>
-    <string name="status_retry">RETRY PENDING</string>
+    <string name="status_off">Bluetooth off</string>
+    <string name="status_scanning">Scanning</string>
+    <string name="status_retry">Retry scheduled</string>
     <string name="bike_connection">%1$s &#8226; %2$s</string>
     <string name="notification_channel_name">Pulsar Cockpit Service</string>
     <string name="notification_channel_desc">Maintains an active connection to the BLE cluster and HUD overlay</string>
 
     <!-- Accessibility & Content Descriptions -->
     <string name="media_action_prev">Previous track</string>
-    <string name="media_action_play_pause">Play or pause</string>
     <string name="media_action_next">Next track</string>
     <string name="cd_collapse_hud">Collapse HUD</string>
     <string name="cd_expand_hud">Expand HUD</string>
@@ -59,15 +57,19 @@
     <string name="cd_album_art">Album artwork</string>
     <string name="overlay_unavailable">HUD could not open. Check Display over other apps and reopen My Pulsar.</string>
     <string name="location_scan_hint">Allow Location in app settings to scan for new bikes. Paired bikes still work.</string>
-    <string name="status_permission">ALLOW SCAN</string>
+    <string name="status_permission">Scan access needed</string>
     <string name="sharing">Bike sharing</string>
-    <string name="show_media">Show media controls</string>
-    <string name="sharing_hint">Connect a paired bike to enable sharing.</string>
-    <string name="sharing_active">Save choices for this paired bike</string>
+    <string name="show_media">Back to music</string>
+    <string name="sharing_hint">Connect a paired bike to choose what to share.</string>
+    <string name="sharing_active">Only shared with this bike</string>
     <string name="share_turns">Maps turns</string>
-    <string name="share_calls">Caller ID and answer or decline</string>
+    <string name="share_calls">Caller ID and controls</string>
     <string name="share_missed">Missed calls</string>
     <string name="share_senders">SMS and WhatsApp senders</string>
     <string name="share_signal">Cell signal</string>
-    <string name="clear_sharing">Clear saved choices</string>
+    <string name="clear_sharing">Clear choices</string>
+    <string name="media_play">Play</string>
+    <string name="media_pause">Pause</string>
+    <string name="media_seek">Playback position</string>
+    <string name="bike_search">Find bike</string>
 </resources>

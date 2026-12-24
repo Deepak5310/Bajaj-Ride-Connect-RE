@@ -1,28 +1,31 @@
 package com.bajaj.rideconnect.re.ui.theme
 
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.graphics.Color
 
-const val CockpitBlackArgb = 0xFF080B12L
+private val Graphite = Color(0xFF07080B)
+private val Ice = Color(0xFF65D6FF)
+private val Snow = Color(0xFFF5F8FC)
+private val Slate = Color(0xFFADB9C9)
 
-// Automotive Cockpit FUI Palette
-val CockpitBlack = Color(CockpitBlackArgb)
-val CockpitSurface = Color(0xFF0E1420)
-val CockpitSurfaceElevated = Color(0xFF161E2E)
-val CockpitBorder = Color(0xFF232D40)
-val CockpitBorderSubtle = Color(0xFF1A2232)
-
-// Functional Accent & Action Tokens
-val CockpitAccent = Color(0xFF38BDF8)
-val CockpitAccentDim = Color(0xFF0284C7)
-val CockpitAction = Color(0xFFF8FAFC)
-val CockpitActionOn = Color(0xFF080B12)
-
-// Automotive Telemetry & Status Indicators
-val PulsarGreen = Color(0xFF10B981)
-val PulsarAmber = Color(0xFFF59E0B)
-val PulsarRed = Color(0xFFEF4444)
-
-// High-Contrast Automotive Typography
-val TextPrimary = Color(0xFFF8FAFC)
-val TextSecondary = Color(0xFF94A3B8)
-val TextTertiary = Color(0xFF64748B)
+internal val PulsarColors = darkColorScheme(
+    background = Graphite,
+    onBackground = Snow,
+    surface = Color(0xFF12161D),
+    onSurface = Snow,
+    surfaceVariant = Color(0xFF202731),
+    onSurfaceVariant = Slate,
+    primary = Ice,
+    onPrimary = Graphite,
+    primaryContainer = Color(0xFF153242),
+    onPrimaryContainer = Ice,
+    secondary = Color(0xFF65E5B4),
+    onSecondary = Graphite,
+    tertiary = Color(0xFF38BDF8),
+    onTertiary = Graphite,
+    error = Color(0xFFFF8A89),
+    errorContainer = Color(0xFF401D24),
+    onErrorContainer = Color(0xFFFFDAD9),
+    outline = Color(0xFF485364),
+    outlineVariant = Color(0xFF29313C)
+)

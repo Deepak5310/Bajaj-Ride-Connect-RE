@@ -467,12 +467,6 @@ class MediaStateListener(context: Context) {
     companion object {
         private const val TAG = "MediaStateListener"
 
-        private fun formatSeconds(seconds: Int): String {
-            val m = seconds / 60
-            val s = seconds % 60
-            return "$m:${if (s < 10) "0$s" else "$s"}"
-        }
-
         private fun formatSourceLabel(context: Context, packageName: String?): String {
             if (packageName.isNullOrEmpty()) return ""
             return when {

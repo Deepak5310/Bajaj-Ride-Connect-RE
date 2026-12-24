@@ -45,3 +45,9 @@ internal fun playbackPositionMs(
     if (!playing || updatedAt <= 0 || updatedAt >= now || !speed.isFinite()) return position
     return (position + ((now - updatedAt) * speed).toLong()).coerceAtLeast(0L)
 }
+
+internal fun formatSeconds(seconds: Int): String {
+    val minutes = seconds / 60
+    val remainder = seconds % 60
+    return "$minutes:" + remainder.toString().padStart(2, '0')
+}
