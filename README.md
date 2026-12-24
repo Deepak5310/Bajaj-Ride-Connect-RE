@@ -53,7 +53,7 @@ Left switch block controls (based on Pulsar NS400Z):
 | `SET` | Single-press | **Play / Pause Toggle** | `Byte 6` (Play) / `Byte 7` (Pause) |
 | `▲` | Tap / Long-press | **Volume Up** (Tap) / **Next Track** (Hold $\ge 1$s) | `Byte 0` (Vol nibble) / `Byte 8` (Next counter) |
 | `▼` | Tap / Long-press | **Volume Down** (Tap down to mute `0`) / **Prev Track** (Hold $\ge 1$s) | `Byte 0` (Vol nibble) / `Byte 9` (Prev counter) |
-| `⊃` | Single-press | **HUD Dismiss / Menu Exit** | `Byte 2` (Exit counter) |
+| `⊃` | Single-press | **Collapse HUD** (pending physical verification) | `Byte 2` (also used for call rejection) |
 
 ---
 
@@ -95,7 +95,7 @@ Features mapped from official protocol frames, but deferred from active SIM-less
 Service UUID: 0010676e-6972-6565-6e69-676e4543544f
 ├── Char 0210 (Telemetry, 55 B): Byte 0: Headset & Volume | Byte 1: Battery (0-4) | Byte 2: Signal (4 bars dummy)
 ├── Char 0610 (Media, 105 B):    Bytes 1-33: Title | Bytes 34-66: Artist | Bytes 67-99: Album | Bytes 100-104: Time & State
-└── Char 0a10 (Controls, 20 B):  Byte 0: Vol nibble | Byte 6/7: Play/Pause | Byte 8: Next | Byte 9: Prev | Byte 2: Exit
+└── Char 0a10 (Controls, 20 B):  Byte 0: Vol nibble | Byte 6/7: Play/Pause | Byte 8: Next | Byte 9: Prev | Byte 2: Dismiss / reject
 ```
 
 ---

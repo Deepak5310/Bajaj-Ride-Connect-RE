@@ -16,6 +16,8 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.res.stringResource
 import androidx.core.app.NotificationCompat
@@ -49,6 +51,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var windowManager: WindowManager? = null
     private var composeView: ComposeView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
+    private var dismissCount by mutableIntStateOf(0)
     private var isExpanded: Boolean = true
     private lateinit var mediaStateListener: MediaStateListener
     private lateinit var bleManager: PulsarBleManager
@@ -68,6 +71,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         phoneStateMonitor = PhoneStateMonitor(this, bleManager, mediaStateListener)
 
         bleManager.handlebarListener = { ev ->
+            if (ev.rejectOrDismiss && isExpanded) dismissCount++
             mediaStateListener.handleHandlebarEvent(ev)
         }
 
@@ -88,8 +92,6 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
         phoneStateMonitor.start()
 
-        initOverlay()
-
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
     }
@@ -102,6 +104,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             stopSelf()
             return START_NOT_STICKY
         }
+        if (!ensureOverlay()) return START_NOT_STICKY
         mediaStateListener.refreshMediaSessions()
         if (bleManager.connectionState.value.phase != LinkPhase.RETRY) {
             bleManager.startScanOrConnect()
@@ -158,9 +161,16 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
-    private fun initOverlay() {
-        if (!Settings.canDrawOverlays(this)) return
-        val wm = getSystemService(WindowManager::class.java) ?: return
+    private fun overlayUnavailable(): Boolean {
+        Toast.makeText(this, R.string.overlay_unavailable, Toast.LENGTH_LONG).show()
+        stopSelf()
+        return false
+    }
+
+    private fun ensureOverlay(): Boolean {
+        if (!Settings.canDrawOverlays(this)) return overlayUnavailable()
+        if (composeView != null) return true
+        val wm = getSystemService(WindowManager::class.java) ?: return overlayUnavailable()
         this.windowManager = wm
 
         val params = WindowManager.LayoutParams(
@@ -197,10 +207,13 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         bikeStatus = bikeStatusText,
                         isBleConnected = bleState.isConnected,
                         isBleBusy = bleState.busy,
+                        dismissCount = dismissCount,
                         mediaInfo = mediaInfo,
                         onExpandedChanged = { expanded ->
-                            isExpanded = expanded
-                            updateOverlayDimensions(expanded)
+                            if (isExpanded != expanded) {
+                                isExpanded = expanded
+                                updateOverlayDimensions(expanded)
+                            }
                             if (expanded && !mediaStateListener.mediaTrackInfo.value.hasPermission) {
                                 mediaStateListener.refreshMediaSessions()
                             }
@@ -217,6 +230,11 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                                     getString(R.string.toast_connected, bikeNameText),
                                     Toast.LENGTH_SHORT
                                 ).show()
+                            } else if (bleState.phase == LinkPhase.PERMISSION) {
+                                startActivity(
+                                    Intent(this@FloatingHudService, MainActivity::class.java)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
                             } else if (bleState.busy) {
                                 Toast.makeText(this@FloatingHudService, bikeStatusText, Toast.LENGTH_SHORT).show()
                             } else if (!bleManager.isBluetoothEnabled()) {
@@ -241,14 +259,26 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 }
             }
         }
-        this.composeView = view
-
-        try {
+        return try {
             wm.addView(view, params)
-        } catch (e: Exception) {
-            android.util.Log.e(
-                "FloatingHudService", "Failed to add overlay view to WindowManager: ${e.message}"
-            )
+            composeView = view
+            true
+        } catch (e: RuntimeException) {
+            android.util.Log.e("FloatingHudService", "Cannot attach HUD", e)
+            view.disposeComposition()
+            overlayUnavailable()
+        }
+    }
+
+    private fun removeOverlay() {
+        val view = composeView ?: return
+        composeView = null
+        layoutParams = null
+        view.disposeComposition()
+        try {
+            windowManager?.removeView(view)
+        } catch (e: IllegalArgumentException) {
+            android.util.Log.w("FloatingHudService", "HUD already detached", e)
         }
     }
 
@@ -275,7 +305,10 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         applyOverlayDimensions(params, expanded)
         try {
             wm.updateViewLayout(view, params)
-        } catch (_: Exception) {
+        } catch (e: RuntimeException) {
+            android.util.Log.w("FloatingHudService", "Reattaching HUD after layout failure", e)
+            removeOverlay()
+            ensureOverlay()
         }
     }
 
@@ -320,15 +353,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             mediaStateListener.destroy()
         }
 
-        composeView?.let { view ->
-            try {
-                view.disposeComposition()
-                windowManager?.removeView(view)
-            } catch (_: Exception) {
-            }
-        }
-        composeView = null
-        windowManager = null
+        removeOverlay()
 
         super.onDestroy()
     }

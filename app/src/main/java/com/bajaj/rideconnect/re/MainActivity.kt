@@ -118,6 +118,9 @@ class MainActivity : ComponentActivity() {
     private fun launchCoPilotAndMaps() {
         if (hasLaunchedCoPilot) return
         hasLaunchedCoPilot = true
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && !isGranted(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            Toast.makeText(this, R.string.location_scan_hint, Toast.LENGTH_LONG).show()
+        }
         FloatingHudService.start(this)
         launchGoogleMaps()
         finish()

@@ -200,4 +200,24 @@ class PulsarProtocolTest {
         assertTrue(realMuteResult!!.volumeChanged)
         assertEquals(0, realMuteResult.volumeLevel)
     }
+
+    @Test
+    fun callAndDismissRequireOneFreshUnambiguousPress() {
+        val packet = ByteArray(20)
+        packet[2] = -1
+        assertNull(PulsarProtocol.parseHandlebarPacket(packet))
+        packet[2] = 0
+        assertTrue(PulsarProtocol.parseHandlebarPacket(packet)!!.rejectOrDismiss)
+        assertNull(PulsarProtocol.parseHandlebarPacket(packet))
+        packet[1]++
+        assertTrue(PulsarProtocol.parseHandlebarPacket(packet)!!.acceptCall)
+        packet[1]++
+        packet[2]++
+        assertFalse(PulsarProtocol.parseHandlebarPacket(packet)!!.hasAction())
+        packet[2] = 4
+        assertFalse(PulsarProtocol.parseHandlebarPacket(packet)!!.hasAction())
+        PulsarProtocol.resetHandlebarCounters()
+        packet[2]++
+        assertNull(PulsarProtocol.parseHandlebarPacket(packet))
+    }
 }

@@ -88,6 +88,8 @@ object PulsarProtocol {
     }
 
     data class HandlebarEvent(
+        val acceptCall: Boolean = false,
+        val rejectOrDismiss: Boolean = false,
         val musicPlay: Boolean = false,
         val musicPause: Boolean = false,
         val musicNext: Boolean = false,
@@ -97,21 +99,14 @@ object PulsarProtocol {
         val volumeLevel: Int = 0
     ) {
         fun hasAction(): Boolean =
-            musicPlay || musicPause || musicNext || musicPrev || musicStop || volumeChanged
+            acceptCall || rejectOrDismiss || musicPlay || musicPause || musicNext || musicPrev || musicStop || volumeChanged
     }
 
-    private var lastMusicPlayCtr = 0
-    private var lastMusicPauseCtr = 0
-    private var lastMusicNextCtr = 0
-    private var lastMusicPrevCtr = 0
-    private var lastMusicStopCtr = 0
     private var lastVolumeNibble = -1
-    private var handlebarInitialized = false
     private var lastRawPacket: ByteArray? = null
 
     @Synchronized
     fun resetHandlebarCounters() {
-        handlebarInitialized = false
         lastVolumeNibble = -1
         lastRawPacket = null
     }
@@ -119,62 +114,33 @@ object PulsarProtocol {
     @Synchronized
     fun syncAuthoritativeVolume(vol: Int) {
         lastVolumeNibble = vol
-        lastRawPacket = null
     }
 
     @Synchronized
     fun parseHandlebarPacket(data: ByteArray?): HandlebarEvent? {
         if (data == null || data.size < MIN_CONTROL_BYTES) return null
 
-        val prevRaw = lastRawPacket
-        if (prevRaw != null && prevRaw.contentEquals(data)) {
-            return null
-        }
-        lastRawPacket = data.clone()
-
+        val previous = lastRawPacket
         val volNibble = data[0].toInt() and 0x0F
-        val musicPlay = data[6].toInt() and 0xFF
-        val musicPause = data[7].toInt() and 0xFF
-        val musicNext = data[8].toInt() and 0xFF
-        val musicPrev = data[9].toInt() and 0xFF
-        val musicStop = data[10].toInt() and 0xFF
+        val volumeChanged = volNibble != lastVolumeNibble
+        if (!volumeChanged && previous != null && previous.contentEquals(data)) return null
 
-        if (!handlebarInitialized) {
-            lastMusicPlayCtr = musicPlay
-            lastMusicPauseCtr = musicPause
-            lastMusicNextCtr = musicNext
-            lastMusicPrevCtr = musicPrev
-            lastMusicStopCtr = musicStop
-            lastVolumeNibble = volNibble
-            handlebarInitialized = true
-            return null
-        }
+        lastVolumeNibble = volNibble
+        lastRawPacket = data.clone()
+        if (previous == null) return null
 
-        val volChanged = volNibble != lastVolumeNibble
-        if (volChanged) lastVolumeNibble = volNibble
-
-        val play = musicPlay != lastMusicPlayCtr
-        if (play) lastMusicPlayCtr = musicPlay
-
-        val pause = musicPause != lastMusicPauseCtr
-        if (pause) lastMusicPauseCtr = musicPause
-
-        val nextChanged = musicNext != lastMusicNextCtr
-        val prevChanged = musicPrev != lastMusicPrevCtr
-        val prev = prevChanged && !nextChanged
-        if (nextChanged) lastMusicNextCtr = musicNext
-        if (prevChanged) lastMusicPrevCtr = musicPrev
-
-        val stop = musicStop != lastMusicStopCtr
-        if (stop) lastMusicStopCtr = musicStop
-
+        fun delta(index: Int) = (data[index] - previous[index]) and 0xFF
+        val next = delta(8) != 0
+        // Require an unambiguous single press for call control, including 255 -> 0.
         return HandlebarEvent(
-            musicPlay = play,
-            musicPause = pause,
-            musicNext = nextChanged,
-            musicPrev = prev,
-            musicStop = stop,
-            volumeChanged = volChanged,
+            acceptCall = delta(1) == 1 && delta(2) == 0,
+            rejectOrDismiss = delta(2) == 1 && delta(1) == 0,
+            musicPlay = delta(6) != 0,
+            musicPause = delta(7) != 0,
+            musicNext = next,
+            musicPrev = !next && delta(9) != 0,
+            musicStop = delta(10) != 0,
+            volumeChanged = volumeChanged,
             volumeLevel = volNibble
         )
     }

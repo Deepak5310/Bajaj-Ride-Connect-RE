@@ -57,4 +57,7 @@
     <string name="cd_expand_hud">Expand HUD</string>
     <string name="cd_rotate_screen">Rotate to landscape for Cockpit HUD</string>
     <string name="cd_album_art">Album artwork</string>
+    <string name="overlay_unavailable">HUD could not open. Check Display over other apps and reopen My Pulsar.</string>
+    <string name="location_scan_hint">Allow Location in app settings to scan for new bikes. Paired bikes still work.</string>
+    <string name="status_permission">ALLOW SCAN</string>
 </resources>

@@ -99,6 +99,7 @@ import compose.icons.feathericons.Power
 import compose.icons.feathericons.SkipBack
 import compose.icons.feathericons.SkipForward
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -123,6 +124,7 @@ fun CockpitHud(
     bikeStatus: String = stringResource(R.string.status_standby),
     isBleConnected: Boolean = false,
     isBleBusy: Boolean = false,
+    dismissCount: Int = 0,
     mediaInfo: MediaTrackInfo = MediaTrackInfo(),
     onExpandedChanged: (Boolean) -> Unit = {},
     onPlayPauseToggle: () -> Unit = {},
@@ -136,7 +138,7 @@ fun CockpitHud(
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    var isManuallyCollapsed by remember { mutableStateOf(false) }
+    var isManuallyCollapsed by remember(dismissCount) { mutableStateOf(dismissCount > 0) }
     val rotateToastText = stringResource(R.string.toast_rotate_landscape)
 
     val showDock = isLandscape && !isManuallyCollapsed
@@ -216,8 +218,8 @@ private fun RiderDock(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // Header: Bike Status & Glove-Friendly Collapse Button
             Row(
@@ -229,6 +231,7 @@ private fun RiderDock(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(8.dp))
+                        .height(48.dp)
                         .clickable { onBikeClick() }
                         .padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -263,8 +266,7 @@ private fun RiderDock(
 
                 HudCircleButton(
                     onClick = onCollapse,
-                    contentDescription = stringResource(R.string.cd_collapse_hud),
-                    size = 44.dp
+                    contentDescription = stringResource(R.string.cd_collapse_hud)
                 ) {
                     Icon(
                         imageVector = FeatherIcons.ChevronLeft,
@@ -378,14 +380,13 @@ private fun MediaControlCard(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isCompact = maxHeight < 210.dp
             val artSize = if (isCompact) 40.dp else 48.dp
-            val skipSize = if (isCompact) 42.dp else 48.dp
             val playSize = if (isCompact) 50.dp else 56.dp
 
             val columnModifier = if (isCompact) {
                 Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(10.dp)
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
             } else {
                 Modifier
                     .fillMaxSize()
@@ -394,7 +395,7 @@ private fun MediaControlCard(
 
             Column(
                 modifier = columnModifier,
-                verticalArrangement = if (isCompact) Arrangement.spacedBy(8.dp) else Arrangement.SpaceBetween
+                verticalArrangement = if (isCompact) Arrangement.spacedBy(3.dp) else Arrangement.SpaceBetween
             ) {
                 // Source Badge & Live Status Pill
                 Row(
@@ -508,8 +509,7 @@ private fun MediaControlCard(
                 ) {
                     HudCircleButton(
                         onClick = onSkipPrevious,
-                        contentDescription = stringResource(R.string.media_action_prev),
-                        size = skipSize
+                        contentDescription = stringResource(R.string.media_action_prev)
                     ) {
                         Icon(
                             imageVector = FeatherIcons.SkipBack,
@@ -536,8 +536,7 @@ private fun MediaControlCard(
 
                     HudCircleButton(
                         onClick = onSkipNext,
-                        contentDescription = stringResource(R.string.media_action_next),
-                        size = skipSize
+                        contentDescription = stringResource(R.string.media_action_next)
                     ) {
                         Icon(
                             imageVector = FeatherIcons.SkipForward,
@@ -560,10 +559,6 @@ private fun MediaSeekbarSection(
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(isSeekable) {
-        if (!isSeekable) isDragging = false
-    }
-
     val currentProgress =
         if (isDragging && isSeekable) dragProgress else mediaInfo.progress.coerceIn(0f, 1f)
     val displayedPosition = if (isDragging && isSeekable) {
@@ -577,27 +572,35 @@ private fun MediaSeekbarSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp)
-                .height(32.dp)
-                .pointerInput(isSeekable) {
+                .height(48.dp)
+                .pointerInput(mediaInfo.title, mediaInfo.artist, mediaInfo.durationSec) {
                     if (!isSeekable) return@pointerInput
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val down = awaitFirstDown()
                         val width = size.width.toFloat()
                         if (width <= 0f) return@awaitEachGesture
-                        isDragging = true
-                        dragProgress = (down.position.x / width).coerceIn(0f, 1f)
-                        var pointerId = down.id
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == pointerId }
-                                ?: event.changes.firstOrNull()
-                            if (change == null || !change.pressed) break
-                            pointerId = change.id
-                            change.consume()
-                            dragProgress = (change.position.x / width).coerceIn(0f, 1f)
+                        try {
+                            while (true) {
+                                val change = awaitPointerEvent().changes.singleOrNull() ?: break
+                                if (change.id != down.id || change.isConsumed) break
+                                val delta = change.position - down.position
+                                if (!isDragging && delta.getDistance() > viewConfiguration.touchSlop) {
+                                    // Leave vertical gestures for the compact card to scroll.
+                                    if (abs(delta.y) >= abs(delta.x)) break
+                                    isDragging = true
+                                }
+                                if (isDragging || !change.pressed) {
+                                    change.consume()
+                                    dragProgress = (change.position.x / width).coerceIn(0f, 1f)
+                                    if (!change.pressed) {
+                                        onSeek(dragProgress)
+                                        break
+                                    }
+                                }
+                            }
+                        } finally {
+                            isDragging = false
                         }
-                        isDragging = false
-                        onSeek(dragProgress)
                     }
                 }, contentAlignment = Alignment.CenterStart
         ) {
@@ -675,7 +678,7 @@ private fun CockpitFooterDeck(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp),
+            .height(48.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         when {
@@ -733,7 +736,6 @@ private fun CockpitFooterDeck(
                 HudCircleButton(
                     onClick = { confirmExit = true },
                     contentDescription = stringResource(R.string.action_exit),
-                    size = 44.dp,
                     borderColor = PulsarAmber.copy(alpha = 0.45f)
                 ) {
                     Icon(
@@ -805,7 +807,7 @@ private fun HudCircleButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
-    size: Dp = 44.dp,
+    size: Dp = 48.dp,
     containerColor: Color = CockpitSurfaceElevated,
     borderColor: Color = CockpitBorder,
     content: @Composable () -> Unit
@@ -843,7 +845,6 @@ private fun RiderEdgeTab(
     } else {
         stringResource(R.string.cd_rotate_screen)
     }
-    val tabHeight = if (isLandscape) 48.dp else 44.dp
     val textMaxWidth = if (isLandscape) 96.dp else 72.dp
 
     Surface(
@@ -852,7 +853,7 @@ private fun RiderEdgeTab(
         color = CockpitSurface.copy(alpha = 0.95f),
         border = BorderStroke(1.dp, CockpitBorder),
         modifier = modifier
-            .height(tabHeight)
+            .height(48.dp)
             .semantics { contentDescription = edgeTabDesc }) {
         Row(
             modifier = Modifier.padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),

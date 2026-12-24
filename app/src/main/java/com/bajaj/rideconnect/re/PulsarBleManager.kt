@@ -35,6 +35,7 @@ import java.util.UUID
 enum class LinkPhase(val label: Int) {
     OFF(R.string.status_off),
     STANDBY(R.string.status_standby),
+    PERMISSION(R.string.status_permission),
     SCANNING(R.string.status_scanning),
     CONNECTING(R.string.status_connecting),
     RETRY(R.string.status_retry),
@@ -238,7 +239,7 @@ class PulsarBleManager(context: Context) {
         }
 
         if (!hasConnectPermission()) {
-            Log.w(TAG, "BLUETOOTH_CONNECT permission not granted")
+            _connectionState.value = BleConnectionState(LinkPhase.PERMISSION)
             return
         }
 
@@ -273,6 +274,8 @@ class PulsarBleManager(context: Context) {
             if (!savedMac.isNullOrEmpty()) {
                 Log.i(TAG, "Falling back to direct GATT connect for saved MAC [$savedMac]")
                 connect(savedMac)
+            } else {
+                _connectionState.value = BleConnectionState(LinkPhase.PERMISSION)
             }
             return
         }
@@ -291,7 +294,7 @@ class PulsarBleManager(context: Context) {
             mainHandler.postDelayed(scanTimeoutRunnable, SCAN_TIMEOUT_MS)
         } catch (e: SecurityException) {
             Log.w(TAG, "Scan permission revoked", e)
-            _connectionState.value = BleConnectionState()
+            _connectionState.value = BleConnectionState(LinkPhase.PERMISSION)
         } catch (e: RuntimeException) {
             Log.w(TAG, "Could not start scan: ${e.message}")
             scheduleReconnect()
