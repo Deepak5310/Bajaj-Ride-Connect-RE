@@ -382,8 +382,7 @@ class PulsarBleManager(context: Context) {
     }
 
     private fun startStep(device: BluetoothDevice, step: Step): Boolean {
-        if (!hasConnectPermission()) return false
-        return try {
+        return hasConnectPermission() && try {
             val gatt = bluetoothGatt
             when (step) {
                 Step.CONNECT -> {
@@ -528,8 +527,7 @@ class PulsarBleManager(context: Context) {
     @Suppress("DEPRECATION")
     private fun writeFrame(uuid: UUID, data: ByteArray): Boolean {
         val gatt = bluetoothGatt ?: return false
-        if (!hasConnectPermission()) return false
-        return try {
+        return hasConnectPermission() && try {
             val characteristic = gatt.getService(SERVICE_UUID)?.getCharacteristic(uuid) ?: return false
             val properties = characteristic.properties
             val noResponse = properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0

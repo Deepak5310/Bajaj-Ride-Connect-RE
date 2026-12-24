@@ -63,6 +63,7 @@ import compose.icons.feathericons.Power
 import compose.icons.feathericons.Settings
 import compose.icons.feathericons.X
 import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 
 @Immutable
 data class MediaTrackInfo(
@@ -211,7 +212,7 @@ private fun BikeControls(connection: BleConnectionState, onBikeClick: () -> Unit
     var confirm by remember { mutableStateOf(false) }
     LaunchedEffect(confirm) {
         if (confirm) {
-            delay(2500L)
+            delay(2_500.milliseconds)
             confirm = false
         }
     }

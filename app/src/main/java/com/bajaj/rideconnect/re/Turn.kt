@@ -29,7 +29,7 @@ internal object MapsDirections {
         val step = meters(instruction) ?: return null
         val total = meters(summary) ?: return null
         val match = time.find(summary) ?: return null
-        val (_, h, m, period) = match.groupValues
+        val [h, m, period] = match.destructured
         val hour = h.toInt()
         val hour24 = when {
             period.isBlank() && hour <= 23 -> hour
