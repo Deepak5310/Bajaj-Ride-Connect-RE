@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
-import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
@@ -31,30 +30,32 @@ fun interface BleMediaSender {
 class MediaStateListener(context: Context) {
 
     private val context: Context = context.applicationContext
-    private var mediaSessionManager: MediaSessionManager? = null
+    private val audioManager = this.context.getSystemService(AudioManager::class.java)
+    private val mediaSessionManager = this.context.getSystemService(MediaSessionManager::class.java)
+    private val listenerComponent = ComponentName(this.context, PulsarNotificationService::class.java)
     private var activeController: MediaController? = null
-    private var sessionsChangedListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
+    private var listening = false
+    private var destroyed = false
+    private var retryDelay = 1_000L
+    private val metadataRefresh = Runnable { syncMetadata() }
+    private val refresh = Runnable { updateActiveController() }
+    private val sessionsChangedListener = MediaSessionManager.OnActiveSessionsChangedListener {
+        refreshMediaSessions()
+    }
     private val handler = Handler(Looper.getMainLooper())
 
     private var totalDurationSec: Int = 0
     private var currentAlbum: String = ""
 
-    private val _mediaTrackInfo = MutableStateFlow(
-        MediaTrackInfo(
-            hasPermission = PulsarNotificationService.isNotificationListenerGranted(context)
-        )
-    )
+    private val _mediaTrackInfo = MutableStateFlow(MediaTrackInfo(hasPermission = false))
     val mediaTrackInfo: StateFlow<MediaTrackInfo> = _mediaTrackInfo.asStateFlow()
     var bleMediaSender: BleMediaSender? = null
     var onVolumeChangedExternally: ((Int) -> Unit)? = null
-    private var activeVolumeTenths = -1
-    private var lastHandlebarDirectionUp = false
-    private var lastHandlebarActionTimestamp = 0L
-    private var lastClusterSetTimestamp = 0L
-    private var lastSkipTimestamp = 0L
+    private val volume = VolumeSync(getCurrentVolumeTenths())
+    private val volumeRecheck = Runnable { onSystemVolumeChanged() }
+    private val skips = TrackSkips(::skipNext, ::skipPrevious)
 
-    val activeVolumeLevel: Int
-        get() = if (activeVolumeTenths in 0..10) activeVolumeTenths else getCurrentVolumeTenths()
+    val activeVolumeLevel: Int get() = volume.level
 
     private val sessionUpdateListener = PulsarNotificationService.SessionUpdateListener {
         refreshMediaSessions()
@@ -92,110 +93,72 @@ class MediaStateListener(context: Context) {
     }
 
     init {
-        activeVolumeTenths = getCurrentVolumeTenths()
-        PulsarProtocol.syncAuthoritativeVolume(activeVolumeTenths)
         PulsarNotificationService.setSessionUpdateListener(sessionUpdateListener)
         try {
             val uri = Settings.Secure.getUriFor("enabled_notification_listeners")
             context.contentResolver.registerContentObserver(uri, false, settingsObserver)
         } catch (_: Exception) {
         }
-        initMediaSessions()
+        updateActiveController()
     }
 
-    fun initMediaSessions() {
-        val hasPerm = PulsarNotificationService.isNotificationListenerGranted(context)
-        if (!hasPerm) {
-            _mediaTrackInfo.value = _mediaTrackInfo.value.copy(hasPermission = false)
-            Log.w(TAG, "Notification listener permission not granted.")
-            return
-        }
-
-        _mediaTrackInfo.value = _mediaTrackInfo.value.copy(hasPermission = true)
-        PulsarNotificationService.requestRebindIfGranted(context)
-
+    private fun detachController() {
+        handler.removeCallbacks(metadataRefresh)
+        handler.removeCallbacks(progressTicker)
+        val controller = activeController ?: return
+        activeController = null
         try {
-            val msm =
-                context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
-            mediaSessionManager = msm
-            if (msm == null) return
+            controller.unregisterCallback(controllerCallback)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Could not detach media controller", e)
+        }
+    }
 
-            val compName = ComponentName(context, PulsarNotificationService::class.java)
+    private fun clearController(hasPermission: Boolean) {
+        val hadController = activeController != null
+        detachController()
+        if (hadController) bleMediaSender?.sendMedia("", "", "", 0, 0, 0)
+        totalDurationSec = 0
+        currentAlbum = ""
+        _mediaTrackInfo.value = MediaTrackInfo(hasPermission = hasPermission)
+    }
 
-            sessionsChangedListener?.let { listener ->
-                try {
-                    msm.removeOnActiveSessionsChangedListener(listener)
-                } catch (_: Exception) {
-                }
+    private fun releaseSessions() {
+        handler.removeCallbacks(refresh)
+        clearController(hasPermission = false)
+        if (listening) {
+            listening = false
+            try {
+                mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener)
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Could not detach session listener", e)
             }
-
-            val newListener = MediaSessionManager.OnActiveSessionsChangedListener {
-                updateActiveController()
-            }
-            sessionsChangedListener = newListener
-            msm.addOnActiveSessionsChangedListener(newListener, compName, handler)
-
-            updateActiveController()
-        } catch (e: SecurityException) {
-            sessionsChangedListener = null
-            Log.w(TAG, "SecurityException initializing MediaSessionManager: ${e.message}")
-            if (PulsarNotificationService.isNotificationListenerGranted(context)) {
-                _mediaTrackInfo.value = _mediaTrackInfo.value.copy(hasPermission = true)
-                PulsarNotificationService.requestRebindIfGranted(context)
-                handler.postDelayed({ initMediaSessions() }, 1000L)
-            } else {
-                _mediaTrackInfo.value = _mediaTrackInfo.value.copy(hasPermission = false)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error initializing MediaSessionManager: ${e.message}")
         }
     }
 
     fun refreshMediaSessions() {
-        handler.post {
-            val hasPerm = PulsarNotificationService.isNotificationListenerGranted(context)
-            _mediaTrackInfo.value = _mediaTrackInfo.value.copy(hasPermission = hasPerm)
-            if (hasPerm) {
-                PulsarNotificationService.requestRebindIfGranted(context)
-                if (mediaSessionManager == null || sessionsChangedListener == null) {
-                    initMediaSessions()
-                } else {
-                    updateActiveController()
-                }
-            }
-        }
+        handler.removeCallbacks(refresh)
+        handler.post(refresh)
     }
 
-    @Synchronized
-    fun updateActiveController() {
+    private fun updateActiveController() {
+        if (destroyed) return
+        handler.removeCallbacks(refresh)
+        if (!PulsarNotificationService.isNotificationListenerGranted(context)) {
+            releaseSessions()
+            retryDelay = 1_000L
+            return
+        }
+        val msm = mediaSessionManager ?: return
         try {
-            val hasPerm = PulsarNotificationService.isNotificationListenerGranted(context)
-            if (!hasPerm) {
-                _mediaTrackInfo.value = _mediaTrackInfo.value.copy(hasPermission = false)
-                return
+            if (!listening) {
+                msm.addOnActiveSessionsChangedListener(sessionsChangedListener, listenerComponent, handler)
+                listening = true
             }
-
-            val msm = mediaSessionManager ?: run {
-                initMediaSessions()
-                mediaSessionManager ?: return
-            }
-
-            val compName = ComponentName(context, PulsarNotificationService::class.java)
-            val controllers = msm.getActiveSessions(compName)
-
+            val controllers = msm.getActiveSessions(listenerComponent)
+            retryDelay = 1_000L
             if (controllers.isEmpty()) {
-                if (activeController != null) {
-                    try {
-                        activeController?.unregisterCallback(controllerCallback)
-                    } catch (_: Exception) {
-                    }
-                    activeController = null
-                    totalDurationSec = 0
-                    currentAlbum = ""
-                    handler.removeCallbacks(progressTicker)
-                    bleMediaSender?.sendMedia("", "", "", 0, 0, 0)
-                }
-                _mediaTrackInfo.value = MediaTrackInfo(hasPermission = true)
+                clearController(hasPermission = true)
                 return
             }
 
@@ -206,69 +169,49 @@ class MediaStateListener(context: Context) {
                 if (playing == null && state == PlaybackState.STATE_PLAYING) {
                     playing = c
                 }
-                if (existing == null && isSameSession(activeController, c)) {
+                if (existing == null && activeController?.sessionToken == c.sessionToken) {
                     existing = c
                 }
             }
 
-            val chosen = playing ?: (existing ?: controllers[0])
-
-            if (!isSameSession(activeController, chosen)) {
-                try {
-                    activeController?.unregisterCallback(controllerCallback)
-                } catch (_: Exception) {
-                }
-                activeController = chosen
+            val chosen = playing ?: existing ?: controllers.first()
+            if (activeController?.sessionToken != chosen.sessionToken) {
+                detachController()
                 chosen.registerCallback(controllerCallback, handler)
+                activeController = chosen
             }
             syncMetadata()
-        } catch (e: SecurityException) {
-            Log.w(TAG, "SecurityException in updateActiveController: ${e.message}")
+        } catch (_: SecurityException) {
+            releaseSessions()
             if (PulsarNotificationService.isNotificationListenerGranted(context)) {
-                _mediaTrackInfo.value = _mediaTrackInfo.value.copy(hasPermission = true)
                 PulsarNotificationService.requestRebindIfGranted(context)
-                handler.postDelayed({ updateActiveController() }, 1000L)
-            } else {
-                _mediaTrackInfo.value = _mediaTrackInfo.value.copy(hasPermission = false)
+                handler.postDelayed(refresh, retryDelay)
+                retryDelay = (retryDelay * 2).coerceAtMost(30_000L)
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error in updateActiveController: ${e.message}")
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Could not refresh media sessions", e)
         }
     }
 
-    private fun calculateCurrentPositionMs(pbState: PlaybackState?): Long {
-        pbState ?: return 0L
-        var currentMs = pbState.position
-        if (pbState.state == PlaybackState.STATE_PLAYING) {
-            val delta = SystemClock.elapsedRealtime() - pbState.lastPositionUpdateTime
-            if (delta > 0) {
-                val speed = if (pbState.playbackSpeed <= 0f) 1.0f else pbState.playbackSpeed
-                currentMs += (delta * speed).toLong()
-            }
-        }
-        return currentMs.coerceAtLeast(0L)
+    private fun calculateCurrentPositionMs(state: PlaybackState?): Long {
+        state ?: return 0L
+        return playbackPositionMs(
+            state.position, state.lastPositionUpdateTime, SystemClock.elapsedRealtime(),
+            state.playbackSpeed, state.state == PlaybackState.STATE_PLAYING
+        )
     }
 
-    private fun calculateClampedProgress(positionMs: Long): Pair<Int, Float> {
+    private class Progress(val seconds: Int, val fraction: Float)
+
+    private fun calculateClampedProgress(positionMs: Long): Progress {
         val currentPosSec = (positionMs / 1000L).toInt().coerceAtLeast(0)
         val clampedPosSec =
             if (totalDurationSec > 0) currentPosSec.coerceAtMost(totalDurationSec) else currentPosSec
-        val progress =
-            if (totalDurationSec > 0) (clampedPosSec.toFloat() / totalDurationSec.toFloat()).coerceIn(
-                0f, 1f
-            ) else 0f
-        return clampedPosSec to progress
+        val fraction = if (totalDurationSec > 0) clampedPosSec.toFloat() / totalDurationSec else 0f
+        return Progress(clampedPosSec, fraction)
     }
 
-    fun syncActiveMedia() {
-        if (activeController != null) {
-            syncMetadata()
-        } else {
-            refreshMediaSessions()
-        }
-    }
-
-    fun syncMetadata() {
+    private fun syncMetadata() {
         val controller = activeController ?: return
         val metadata = controller.metadata
         val pbState = controller.playbackState
@@ -311,15 +254,15 @@ class MediaStateListener(context: Context) {
 
         val isPlaying = pbState?.state == PlaybackState.STATE_PLAYING
         val currentMs = calculateCurrentPositionMs(pbState)
-        val [clampedPosSec, progress] = calculateClampedProgress(currentMs)
+        val progress = calculateClampedProgress(currentMs)
         val sourceLabel = formatSourceLabel(context, controller.packageName)
 
         _mediaTrackInfo.value = MediaTrackInfo(
             title = title,
             artist = artist,
             isPlaying = isPlaying,
-            progress = progress,
-            currentPosition = formatSeconds(clampedPosSec),
+            progress = progress.fraction,
+            currentPosition = formatSeconds(progress.seconds),
             totalDuration = if (totalDurationSec > 0) formatSeconds(totalDurationSec) else context.getString(
                 R.string.media_time_unknown
             ),
@@ -335,7 +278,7 @@ class MediaStateListener(context: Context) {
             else -> 0
         }
         bleMediaSender?.sendMedia(
-            title, artist, currentAlbum, clampedPosSec, totalDurationSec, pbStateInt
+            title, artist, currentAlbum, progress.seconds, totalDurationSec, pbStateInt
         )
 
         handler.removeCallbacks(progressTicker)
@@ -344,20 +287,29 @@ class MediaStateListener(context: Context) {
         }
     }
 
+    private fun publishProgress(progress: Progress) {
+        _mediaTrackInfo.value = _mediaTrackInfo.value.copy(
+            progress = progress.fraction, currentPosition = formatSeconds(progress.seconds)
+        )
+    }
+
     private fun updateProgressOnly(controller: MediaController) {
         val pbState = controller.playbackState ?: return
         if (pbState.state != PlaybackState.STATE_PLAYING) return
 
         val currentMs = calculateCurrentPositionMs(pbState)
-        val [clampedPosSec, progress] = calculateClampedProgress(currentMs)
+        val progress = calculateClampedProgress(currentMs)
 
         val currentInfo = _mediaTrackInfo.value
-        _mediaTrackInfo.value = currentInfo.copy(
-            progress = progress, currentPosition = formatSeconds(clampedPosSec)
-        )
+        publishProgress(progress)
         bleMediaSender?.sendMedia(
-            currentInfo.title, currentInfo.artist, currentAlbum, clampedPosSec, totalDurationSec, 2
+            currentInfo.title, currentInfo.artist, currentAlbum, progress.seconds, totalDurationSec, 2
         )
+    }
+
+    private fun scheduleMetadataRefresh() {
+        handler.removeCallbacks(metadataRefresh)
+        handler.postDelayed(metadataRefresh, 300L)
     }
 
     private fun resolveActiveController(): MediaController? = activeController ?: run {
@@ -399,51 +351,24 @@ class MediaStateListener(context: Context) {
         executeTransportCommand(controller, key, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
             if (isPlaying) pause() else play()
         }
-        handler.postDelayed({ syncMetadata() }, 300L)
+        scheduleMetadataRefresh()
     }
 
-    fun skipNext() {
-        executeTransportCommand(resolveActiveController(), KeyEvent.KEYCODE_MEDIA_NEXT) {
-            skipToNext()
-        }
-        handler.postDelayed({ syncMetadata() }, 400L)
-    }
+    fun skipNext() = dispatchTransportAction(KeyEvent.KEYCODE_MEDIA_NEXT) { skipToNext() }
 
-    private fun getCurrentPositionMs(): Long {
-        val controller = activeController ?: return 0L
-        return calculateCurrentPositionMs(controller.playbackState)
-    }
+    fun skipPrevious() = dispatchTransportAction(KeyEvent.KEYCODE_MEDIA_PREVIOUS) { skipToPrevious() }
 
-    fun skipPrevious() {
-        val controller = resolveActiveController()
-        val shouldDoubleSkip = getCurrentPositionMs() > 2500L
-        executeTransportCommand(controller, KeyEvent.KEYCODE_MEDIA_PREVIOUS) { skipToPrevious() }
-
-        if (shouldDoubleSkip) {
-            handler.postDelayed({
-                executeTransportCommand(
-                    activeController ?: controller, KeyEvent.KEYCODE_MEDIA_PREVIOUS
-                ) { skipToPrevious() }
-            }, 120L)
-        }
-
-        handler.postDelayed({ syncMetadata() }, 400L)
-    }
-
-    fun seekTo(positionMs: Long) {
+    private fun seekTo(positionMs: Long) {
         val controller = resolveActiveController()
         if (controller != null) {
             try {
                 controller.transportControls.seekTo(positionMs)
-                val [clampedPosSec, progress] = calculateClampedProgress(positionMs)
-                _mediaTrackInfo.value = _mediaTrackInfo.value.copy(
-                    progress = progress, currentPosition = formatSeconds(clampedPosSec)
-                )
+                publishProgress(calculateClampedProgress(positionMs))
             } catch (e: Exception) {
                 Log.w(TAG, "TransportControls seekTo failed: ${e.message}")
             }
         }
-        handler.postDelayed({ syncMetadata() }, 300L)
+        scheduleMetadataRefresh()
     }
 
     fun seekToRatio(fraction: Float) {
@@ -454,7 +379,7 @@ class MediaStateListener(context: Context) {
     }
 
     private fun sendGlobalMediaKey(keyCode: Int) {
-        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val am = audioManager ?: return
         val now = SystemClock.uptimeMillis()
         am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
         am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
@@ -463,107 +388,47 @@ class MediaStateListener(context: Context) {
     private fun dispatchTransportAction(
         keyCode: Int, action: MediaController.TransportControls.() -> Unit
     ) {
-        executeTransportCommand(activeController, keyCode, action = action)
-        handler.postDelayed({ syncMetadata() }, 300L)
+        executeTransportCommand(resolveActiveController(), keyCode, action = action)
+        scheduleMetadataRefresh()
     }
 
-    fun handleHandlebarEvent(ev: PulsarProtocol.HandlebarEvent?) {
-        ev ?: return
-        Log.i(
-            TAG,
-            "handleHandlebarEvent: play=${ev.musicPlay} pause=${ev.musicPause} next=${ev.musicNext} prev=${ev.musicPrev} stop=${ev.musicStop} vol=${ev.volumeLevel} volChanged=${ev.volumeChanged}"
-        )
-
+    fun handleHandlebarEvent(ev: PulsarProtocol.HandlebarEvent) {
         if (ev.volumeChanged) {
-            val newNibble = ev.volumeLevel
-            val now = System.currentTimeMillis()
-            val timeSinceLastAction = now - lastHandlebarActionTimestamp
-
-            if (newNibble == 0) {
-                if (activeVolumeTenths != 0) {
-                    val isJumpFromHighVolume = activeVolumeTenths > 1
-                    val isReleaseAfterUp = lastHandlebarDirectionUp && (timeSinceLastAction < 1200L)
-                    val isImmediateRelease = timeSinceLastAction < 250L
-
-                    if (isJumpFromHighVolume || isReleaseAfterUp || isImmediateRelease) {
-                        Log.i(
-                            TAG,
-                            "Ignored cluster volume=0 idle pulse (active=$activeVolumeTenths, delta=${timeSinceLastAction}ms, isUp=$lastHandlebarDirectionUp)"
-                        )
-                        PulsarProtocol.syncAuthoritativeVolume(activeVolumeTenths)
-                    } else {
-                        Log.i(TAG, "Cluster volume stepped down to 0 (mute)")
-                        lastHandlebarDirectionUp = false
-                        lastHandlebarActionTimestamp = now
-                        lastClusterSetTimestamp = now
-                        activeVolumeTenths = 0
-                        setVolumeFromCluster(0)
-                        PulsarProtocol.syncAuthoritativeVolume(0)
-                    }
-                }
-            } else {
-                if (newNibble != activeVolumeTenths) {
-                    val isUp = activeVolumeTenths < 0 || newNibble > activeVolumeTenths
-                    lastHandlebarDirectionUp = isUp
-                    lastHandlebarActionTimestamp = now
-                    lastClusterSetTimestamp = now
-                    activeVolumeTenths = newNibble
-                    setVolumeFromCluster(newNibble)
-                    PulsarProtocol.syncAuthoritativeVolume(newNibble)
-                }
+            val changed = volume.fromCluster(
+                ev.volumeLevel, SystemClock.uptimeMillis(), ::setVolumeFromCluster
+            )
+            PulsarProtocol.syncAuthoritativeVolume(volume.level)
+            if (changed) {
+                onVolumeChangedExternally?.invoke(volume.level)
+                onSystemVolumeChanged()
             }
         }
 
-        if (activeController == null) {
-            updateActiveController()
-        }
-
-        val eventTime = System.currentTimeMillis()
         when {
-            ev.musicNext -> {
-                if (eventTime - lastSkipTimestamp >= 250L) {
-                    lastSkipTimestamp = eventTime
-                    skipNext()
-                }
-            }
-
-            ev.musicPrev -> {
-                if (eventTime - lastSkipTimestamp >= 250L) {
-                    lastSkipTimestamp = eventTime
-                    skipPrevious()
-                }
-            }
-
+            ev.musicNext || ev.musicPrev -> skips.dispatch(ev.musicNext, SystemClock.uptimeMillis())
             ev.musicPlay -> dispatchTransportAction(KeyEvent.KEYCODE_MEDIA_PLAY) { play() }
             ev.musicPause -> dispatchTransportAction(KeyEvent.KEYCODE_MEDIA_PAUSE) { pause() }
             ev.musicStop -> dispatchTransportAction(KeyEvent.KEYCODE_MEDIA_STOP) { stop() }
         }
     }
 
-    fun setVolumeFromCluster(volumeNibble: Int) {
-        if (volumeNibble !in 0..10) return
-        try {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-            val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            if (maxVol > 0) {
-                val d = volumeNibble.toDouble() * (maxVol.toDouble() / 10.0)
-                var targetVol = d.toInt()
-                if (d - targetVol >= 0.5) {
-                    targetVol = (d + 0.5).toInt()
-                }
-                targetVol = targetVol.coerceIn(0, maxVol)
-                am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, AudioManager.FLAG_SHOW_UI)
-                Log.i(TAG, "Cluster volume adjusted: $volumeNibble/10 -> $targetVol/$maxVol")
-                onVolumeChangedExternally?.invoke(volumeNibble)
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Error setting volume from cluster: ${e.message}")
+    private fun setVolumeFromCluster(level: Int): Boolean {
+        val audio = audioManager ?: return false
+        return try {
+            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            if (max <= 0) return false
+            val target = (level * max / 10.0).roundToInt()
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI)
+            true
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Could not change volume: ${e.message}")
+            false
         }
     }
 
-    fun getCurrentVolumeTenths(): Int {
+    private fun getCurrentVolumeTenths(): Int {
         try {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 5
+            val am = audioManager ?: return 5
             val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
             val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
             if (maxVol > 0) {
@@ -575,57 +440,32 @@ class MediaStateListener(context: Context) {
     }
 
     fun onSystemVolumeChanged() {
-        val now = System.currentTimeMillis()
-        if (now - lastClusterSetTimestamp < 500L) {
-            return
-        }
-        val curTenths = getCurrentVolumeTenths()
-        if (curTenths != activeVolumeTenths) {
-            activeVolumeTenths = curTenths
-            lastHandlebarDirectionUp = false
-            lastHandlebarActionTimestamp = 0L
-            PulsarProtocol.syncAuthoritativeVolume(curTenths)
-            onVolumeChangedExternally?.invoke(curTenths)
+        handler.removeCallbacks(volumeRecheck)
+        val delay = volume.remainingDelay(SystemClock.uptimeMillis())
+        if (delay > 0L) {
+            handler.postDelayed(volumeRecheck, delay)
+        } else if (volume.fromPhone(getCurrentVolumeTenths())) {
+            PulsarProtocol.syncAuthoritativeVolume(volume.level)
+            onVolumeChangedExternally?.invoke(volume.level)
         }
     }
 
     fun destroy() {
-        try {
-            context.contentResolver.unregisterContentObserver(settingsObserver)
-        } catch (_: Exception) {
-        }
+        destroyed = true
         PulsarNotificationService.setSessionUpdateListener(null)
         handler.removeCallbacksAndMessages(null)
-        try {
-            activeController?.unregisterCallback(controllerCallback)
-        } catch (_: Exception) {
-        }
-        activeController = null
         bleMediaSender = null
-        activeVolumeTenths = -1
-        lastHandlebarDirectionUp = false
-        lastHandlebarActionTimestamp = 0L
-        lastClusterSetTimestamp = 0L
-
-        sessionsChangedListener?.let { listener ->
-            try {
-                mediaSessionManager?.removeOnActiveSessionsChangedListener(listener)
-            } catch (_: Exception) {
-            }
+        onVolumeChangedExternally = null
+        releaseSessions()
+        try {
+            context.contentResolver.unregisterContentObserver(settingsObserver)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Could not unregister settings observer", e)
         }
-        sessionsChangedListener = null
     }
 
     companion object {
         private const val TAG = "MediaStateListener"
-
-        private fun isSameSession(a: MediaController?, b: MediaController?): Boolean {
-            if (a == null || b == null) return false
-            if (a === b) return true
-            val ta: MediaSession.Token = a.sessionToken
-            val tb: MediaSession.Token = b.sessionToken
-            return ta == tb
-        }
 
         private fun formatSeconds(seconds: Int): String {
             val m = seconds / 60

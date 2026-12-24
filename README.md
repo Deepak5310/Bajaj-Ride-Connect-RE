@@ -110,9 +110,11 @@ Run the same checks as CI with the Gradle wrapper. On Windows use `./gradlew.bat
 
 - `GattSessionTest` drives the production connection sequence with fake GATT callbacks. It simulates missing and out-of-order callbacks, failed subscriptions, malformed baseline reads, write failures and late completions.
 - `PulsarProtocolTest` checks frame layout, UTF-8 truncation, counter baselines and volume resynchronization.
+- `MediaSyncTest` simulates timed volume changes, release pulses and invalid playback timestamps. LCD time fields saturate at 65,535 seconds.
 - On a phone, toggle Bluetooth off and on with no bike nearby. The HUD should stay unlinked and allow another connection attempt.
+- Play a track for at least five seconds and tap Previous once. Check the player handles one command. Some players restart the current track. Revoke notification access and check the HUD clears the track. Grant it again and verify the current track returns.
 
-For a bench test, use a second BLE peripheral that advertises the OTC service above. Expose writable `0210`, write-without-response `0610` and readable, notifiable `0a10` with a CCCD. Support an MTU of at least 108. Start with a 20-byte zero baseline and increment byte 8 once, then repeat the packet. Expect one Next command. Remove the CCCD and reconnect. The HUD should never show LINKED. Restore the CCCD and verify recovery.
+For a bench test, use a second BLE peripheral that advertises the OTC service above. Expose writable `0210`, write-without-response `0610` and readable, notifiable `0a10` with a CCCD. Support an MTU of at least 108. Start with a 20-byte zero baseline and increment byte 8 once, then repeat the packet. Expect one Next command. Remove the CCCD and reconnect. The HUD should never show LINKED. Restore the CCCD and verify recovery. For volume, start the phone at 3/10. Send byte 0 values 2, 1 and 0 at 100 ms intervals, then 1 and a quick 0. Expect mute followed by a rise to 1 with the release pulse ignored. Change phone volume within 500 ms of a cluster change and check the next telemetry frame reflects it.
 
 A real cluster is still needed to confirm firmware timing, button release pulses and LCD rendering.
 

@@ -53,15 +53,17 @@ object PulsarProtocol {
         writeUtf8Field(frame, lengthOffset = 34, dataOffset = 35, text = artist)
         writeUtf8Field(frame, lengthOffset = 67, dataOffset = 68, text = album)
 
-        frame[100] = ((positionSec shr 8) and 0xFF).toByte()
-        frame[101] = (positionSec and 0xFF).toByte()
-
-        frame[102] = ((durationSec shr 8) and 0xFF).toByte()
-        frame[103] = (durationSec and 0xFF).toByte()
-
+        writeSeconds(frame, 100, positionSec)
+        writeSeconds(frame, 102, durationSec)
         frame[104] = (playbackState and 0xFF).toByte()
 
         return frame
+    }
+
+    private fun writeSeconds(frame: ByteArray, offset: Int, seconds: Int) {
+        val value = seconds.coerceIn(0, 0xFFFF)
+        frame[offset] = (value shr 8).toByte()
+        frame[offset + 1] = value.toByte()
     }
 
     private fun writeUtf8Field(

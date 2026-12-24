@@ -72,7 +72,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         bleManager.onConnectedListener = {
             mediaStateListener.onSystemVolumeChanged()
             phoneStateMonitor.triggerImmediateUpdate()
-            mediaStateListener.syncActiveMedia()
+            mediaStateListener.refreshMediaSessions()
         }
 
         mediaStateListener.bleMediaSender =

@@ -1,13 +1,12 @@
 package com.bajaj.rideconnect.re
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
-import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import androidx.core.app.NotificationManagerCompat
 import java.lang.ref.WeakReference
 
 class PulsarNotificationService : NotificationListenerService() {
@@ -21,6 +20,7 @@ class PulsarNotificationService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         Log.i(TAG, "Pulsar Notification Listener disconnected.")
+        requestRebindIfGranted(this)
         notifyUpdate()
     }
 
@@ -68,16 +68,10 @@ class PulsarNotificationService : NotificationListenerService() {
         }
 
         fun isNotificationListenerGranted(context: Context): Boolean {
-            val pkgName = context.packageName
-            val packages = NotificationManagerCompat.getEnabledListenerPackages(context)
-            if (packages.contains(pkgName)) return true
-
-            val flat = Settings.Secure.getString(
-                context.contentResolver, "enabled_notification_listeners"
-            ) ?: return false
-            return flat.split(":").any { name ->
-                ComponentName.unflattenFromString(name)?.packageName == pkgName
-            }
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+            return manager.isNotificationListenerAccessGranted(
+                ComponentName(context, PulsarNotificationService::class.java)
+            )
         }
     }
 }
