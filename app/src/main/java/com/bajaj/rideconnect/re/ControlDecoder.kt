@@ -25,20 +25,17 @@ internal class ControlDecoder {
 
         fun delta(index: Int) = (data[index] - previous[index]) and 0xFF
         // Rebase on a jump or reset. A single 255 -> 0 step is a valid press.
-        if (delta(1) > 1 || delta(2) > 1 || delta(3) > 1 || (6..10).any { delta(it) > 1 }) {
+        // Changes to unsupported counters also invalidate mixed presses.
+        if (delta(1) != 0 || delta(3) != 0 || delta(2) > 1 || (6..10).any { delta(it) > 1 }) {
             return HandlebarEvent()
         }
-        val answer = delta(1) == 1
-        val reject = delta(2) == 1
         val play = delta(6) == 1
         val pause = delta(7) == 1
         val next = delta(8) == 1
         val prev = delta(9) == 1
         val stop = delta(10) == 1
-        val media = play || pause || next || prev || stop
-        if (answer || reject || delta(3) != 0) {
-            if (answer == reject || delta(3) != 0 || media) return HandlebarEvent()
-            return HandlebarEvent(acceptCall = answer, rejectOrDismiss = reject)
+        if (delta(2) == 1) {
+            return HandlebarEvent(dismissHud = !(play || pause || next || prev || stop))
         }
         val ambiguous = (play && pause) || ((play || pause) && (next || prev || stop)) ||
             (stop && (next || prev))

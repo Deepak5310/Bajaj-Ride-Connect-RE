@@ -192,25 +192,6 @@ class GattSessionTest {
     }
 
     @Test
-    fun withdrawingSharingCancelsQueuedAndRetryingAlerts() {
-        val link = newLink()
-        link.handshake()
-        link.baseline(baseline, true)
-        val sender = UUID.fromString(PulsarProtocol.CHAR_ALERT_UUID)
-        val missed = UUID.fromString(PulsarProtocol.CHAR_MISSED_UUID)
-        link.enqueue(sender, byteArrayOf(1))
-        link.enqueue(missed, byteArrayOf(2))
-        link.enqueue(media, byteArrayOf(3))
-        link.cancel(sender)
-        link.cancel(missed)
-        link.written(sender, false)
-        assertEquals(listOf(sender, media), writes.map { it.first })
-        link.written(media, true)
-        assertNull(timeout)
-        assertTrue(link.ready)
-    }
-
-    @Test
     fun monitorSuppressesAllActionsButAdvancesTheLiveBaseline() {
         val observed = mutableListOf<Boolean>()
         val monitor = object : ControlMonitor {
@@ -238,12 +219,12 @@ class GattSessionTest {
         frame[7]++
         val event = requireNotNull(link.notification(frame))
         assertTrue(event.musicPause)
-        assertFalse(event.acceptCall || event.musicNext || event.volumeChanged)
+        assertFalse(event.dismissHud || event.musicNext || event.volumeChanged)
         assertEquals(listOf(true, false, false, false, false), observed)
         assertEquals(1, acks)
         frame[9]++
         assertTrue(requireNotNull(link.notification(frame)).musicPrev)
-        val status = PulsarProtocol.buildCompactTelemetryFrame(70, 2, acks = link.acks)
+        val status = PulsarProtocol.buildCompactTelemetryFrame(70, acks = link.acks)
         assertEquals(0, status[9].toInt())
     }
 
@@ -262,27 +243,28 @@ class GattSessionTest {
             assertNull(link.notification(input))
         }
         fun frame(session: GattSession) = PulsarProtocol.buildCompactTelemetryFrame(
-            62, 3, seqCounter = 44, acks = session.acks
+            62, seqCounter = 44, acks = session.acks
         )
         assertEquals(0, changes)
-        press(1)
-        assertEquals(0, changes)
+        input[1]++
+        assertNull(link.notification(input))
         press(2)
+        assertEquals(0, changes)
         press(6)
         press(7)
         press(6)
         press(8)
         press(9)
         press(10)
-        assertEquals(7, changes)
+        assertEquals(6, changes)
         val data = frame(link)
         assertEquals(55, data.size)
         assertEquals(1, data[4].toInt())
-        assertEquals(listOf(1, 0, 2, 1, 13, 1, 1), data.slice(5..11).map { it.toInt() })
+        assertEquals(listOf(0, 0, 2, 1, 13, 1, 1), data.slice(5..11).map { it.toInt() })
         assertEquals(44, data[54].toInt())
         input[8] = 0
         assertNull(link.notification(input))
-        assertEquals(7, changes)
+        assertEquals(6, changes)
         assertEquals(13, frame(link)[9].toInt())
         assertTrue(frame(readyLink()).slice(5..11).all { it.toInt() == 0 })
     }

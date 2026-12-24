@@ -10,7 +10,7 @@ class ControlCaptureTest {
     fun demoReplaysWithNoSharedBaseline() {
         val actions = ControlCapture.replay(ControlCapture.demo()).map { it.action }
         assertEquals(
-            listOf("No action", "Play", "Pause", "Next", "Previous", "Volume 6", "Answer", "Reject / exit"),
+            listOf("No action", "Play", "Pause", "Next", "Previous", "Volume 6", "Stop", "Collapse HUD"),
             actions
         )
     }

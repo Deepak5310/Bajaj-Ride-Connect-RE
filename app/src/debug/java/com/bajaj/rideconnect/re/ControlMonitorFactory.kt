@@ -2,12 +2,17 @@ package com.bajaj.rideconnect.re
 
 import android.content.Context
 import android.os.SystemClock
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -56,12 +61,18 @@ private class DebugMonitor(context: Context) : ControlMonitor {
     @Composable
     override fun Panel() {
         val colors = MaterialTheme.colorScheme
-        var expanded by remember { mutableStateOf(false) }
-        HorizontalDivider(color = colors.outlineVariant)
-        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.controls_title))
+        Column(
+            Modifier.fillMaxSize().background(colors.surface)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Controls()
         }
-        if (!expanded) return
+    }
+
+    @Composable
+    private fun Controls() {
+        val colors = MaterialTheme.colorScheme
         var replay by remember { mutableStateOf(emptyList<ControlReading>()) }
         var index by remember { mutableIntStateOf(0) }
         Row(

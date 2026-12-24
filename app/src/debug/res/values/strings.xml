@@ -1,5 +1,4 @@
 <resources>
-    <string name="controls_title">Handlebar diagnostics</string>
     <string name="controls_blocked">Bike buttons are muted. Touch controls still work.</string>
     <string name="controls_enabled">Live buttons control the phone. Replay only shows packets.</string>
     <string name="controls_live">Live &#8226; 0a10</string>

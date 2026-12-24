@@ -1,7 +1,5 @@
 package com.bajaj.rideconnect.re
 
-import android.media.AudioManager
-import com.bajaj.rideconnect.re.PulsarProtocol.Call
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -15,34 +13,39 @@ class MediaSyncTest {
     private fun press(value: Int, now: Long) = volume.fromCluster(value, now, levels::add)
 
     @Test
-    fun onlyAnActiveCallUsesVoiceVolume() {
-        assertEquals(AudioManager.STREAM_MUSIC, volumeStream(Call.INCOMING))
-        assertEquals(AudioManager.STREAM_MUSIC, volumeStream(Call.OUTGOING))
-        assertEquals(AudioManager.STREAM_VOICE_CALL, volumeStream(Call.ACTIVE))
-        assertEquals(AudioManager.STREAM_MUSIC, volumeStream(Call.IDLE))
-    }
-
-    @Test
-    fun voiceVolumeRespectsNonZeroMinimumAndCoarseSteps() {
-        val voice = VolumeScale(1, 5)
-        assertEquals(0, voice.tenths(1))
-        assertEquals(10, voice.tenths(5))
-        assertEquals(5, voice.tenths(3))
-        assertEquals(1, voice.step(0, 5))
-        assertEquals(4, voice.step(9, 10))
-        assertEquals(2, voice.step(1, 0))
-        assertEquals(5, voice.step(10, 9))
+    fun mediaVolumeRespectsNonZeroMinimumAndCoarseSteps() {
+        val scale = VolumeScale(1, 5)
+        assertEquals(0, scale.tenths(1))
+        assertEquals(10, scale.tenths(5))
+        assertEquals(5, scale.tenths(3))
+        assertEquals(1, scale.step(0, 5))
+        assertEquals(4, scale.step(9, 10))
+        assertEquals(2, scale.step(1, 0))
+        assertEquals(5, scale.step(10, 9))
         assertEquals(8, VolumeScale(0, 15).step(5, 4))
         assertEquals(0, VolumeScale(0, 0).tenths(0))
     }
 
     @Test
-    fun rapidVoiceStepsNeverReverseDirectionBeforePhoneReadback() {
-        val voice = VolumeScale(1, 5)
-        val up = (1..10).map { voice.step(it, it - 1) }
-        val down = (9 downTo 0).map { voice.step(it, it + 1) }
+    fun rapidMediaStepsNeverReverseDirectionBeforePhoneReadback() {
+        val scale = VolumeScale(1, 5)
+        val up = (1..10).map { scale.step(it, it - 1) }
+        val down = (9 downTo 0).map { scale.step(it, it + 1) }
         assertEquals(up.sorted(), up)
         assertEquals(down.sortedDescending(), down)
+    }
+
+    @Test
+    fun fiveRapidDownPressesWithReleasePulsesLeaveThreeBars() {
+        val sync = VolumeSync(8)
+        val scale = VolumeScale(0, 15)
+        for (i in 1..5) {
+            val time = i * 160L
+            assertTrue(sync.fromCluster(8 - i, time) { levels.add(scale.step(it, sync.level)) })
+            assertFalse(sync.fromCluster(0, time + 80, levels::add))
+        }
+        assertEquals(listOf(11, 9, 8, 6, 5), levels)
+        assertEquals(3, sync.level)
     }
 
     @Test

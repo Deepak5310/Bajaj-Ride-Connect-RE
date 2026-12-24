@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.bajaj.rideconnect.re.BleConnectionState
+import com.bajaj.rideconnect.re.ControlMonitor
 import com.bajaj.rideconnect.re.LinkPhase
 import com.bajaj.rideconnect.re.R
 import com.bajaj.rideconnect.re.ui.theme.MyPulsarTheme
@@ -80,12 +81,11 @@ data class MediaTrackInfo(
 )
 
 @Composable
-fun CockpitHud(
+internal fun CockpitHud(
     modifier: Modifier = Modifier,
     connection: BleConnectionState = BleConnectionState(),
     dismissCount: Int = 0,
-    monitorOnly: Boolean = false,
-    sharingPanel: @Composable () -> Unit = {},
+    monitor: ControlMonitor? = null,
     mediaInfo: MediaTrackInfo = MediaTrackInfo(),
     onExpandedChanged: (Boolean) -> Unit = {},
     onPlayPauseToggle: () -> Unit = {},
@@ -115,7 +115,7 @@ fun CockpitHud(
         label = "Cockpit"
     ) { expanded ->
         if (expanded) {
-            var sharing by remember { mutableStateOf(false) }
+            var diagnostics by remember { mutableStateOf(false) }
             Column(
                 Modifier.fillMaxSize()
                     .clip(RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp))
@@ -123,12 +123,15 @@ fun CockpitHud(
                     .statusBarsPadding()
                     .padding(horizontal = 10.dp)
             ) {
-                DockHeader(sharing, monitorOnly, onSettings = { sharing = !sharing }, onCollapse = {
-                    isManuallyCollapsed = true
-                })
+                DockHeader(
+                    diagnostics = diagnostics,
+                    monitor = monitor,
+                    onSettings = { diagnostics = !diagnostics },
+                    onCollapse = { isManuallyCollapsed = true }
+                )
                 Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp))) {
-                    if (sharing) {
-                        sharingPanel()
+                    if (diagnostics && monitor != null) {
+                        monitor.Panel()
                     } else {
                         MediaPlayer(
                             mediaInfo, onPlayPauseToggle, onSkipPrevious, onSkipNext, onSeek,
@@ -151,14 +154,17 @@ fun CockpitHud(
 }
 
 @Composable
-private fun DockHeader(sharing: Boolean, monitorOnly: Boolean, onSettings: () -> Unit, onCollapse: () -> Unit) {
+private fun DockHeader(
+    diagnostics: Boolean, monitor: ControlMonitor?, onSettings: () -> Unit, onCollapse: () -> Unit
+) {
     val colors = MaterialTheme.colorScheme
+    val monitorOnly = monitor?.monitorOnly == true
     Row(
         Modifier.fillMaxWidth().height(54.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         BoxWithConstraints(Modifier.weight(1f).padding(start = 4.dp)) {
-            val showMark = !sharing && !monitorOnly && maxWidth >= 100.dp
+            val showMark = !diagnostics && !monitorOnly && maxWidth >= 100.dp
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -170,7 +176,7 @@ private fun DockHeader(sharing: Boolean, monitorOnly: Boolean, onSettings: () ->
                     stringResource(
                         when {
                             monitorOnly -> R.string.monitor_only
-                            sharing -> R.string.sharing
+                            diagnostics -> R.string.controls_title
                             else -> R.string.app_name
                         }
                     ),
@@ -181,13 +187,15 @@ private fun DockHeader(sharing: Boolean, monitorOnly: Boolean, onSettings: () ->
                 )
             }
         }
-        IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
-            Icon(
-                if (sharing) FeatherIcons.X else FeatherIcons.Settings,
-                stringResource(if (sharing) R.string.show_media else R.string.sharing),
-                Modifier.size(20.dp),
-                tint = if (sharing) colors.primary else colors.onSurfaceVariant
-            )
+        if (monitor != null) {
+            IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    if (diagnostics) FeatherIcons.X else FeatherIcons.Settings,
+                    stringResource(if (diagnostics) R.string.show_media else R.string.controls_title),
+                    Modifier.size(20.dp),
+                    tint = if (diagnostics) colors.primary else colors.onSurfaceVariant
+                )
+            }
         }
         IconButton(onClick = onCollapse, modifier = Modifier.size(48.dp)) {
             Icon(FeatherIcons.ChevronLeft, stringResource(R.string.cd_collapse_hud), tint = colors.onSurface)

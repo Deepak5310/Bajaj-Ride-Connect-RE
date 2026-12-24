@@ -37,8 +37,7 @@ internal class ControlSample(val ms: Long, val baseline: Boolean, val packet: By
 internal class ControlReading(val sample: ControlSample, previous: ControlSample?, event: HandlebarEvent?) {
     val changes = sample.changes(previous)
     val action = buildList {
-        if (event?.acceptCall == true) add("Answer")
-        if (event?.rejectOrDismiss == true) add("Reject / exit")
+        if (event?.dismissHud == true) add("Collapse HUD")
         if (event?.musicPlay == true) add("Play")
         if (event?.musicPause == true) add("Pause")
         if (event?.musicNext == true) add("Next")
@@ -101,7 +100,7 @@ internal class ControlCapture {
         fun demo(): String {
             val bytes = ByteArray(20)
             bytes[0] = 5
-            return listOf(-1, 6, 7, 8, 9, 0, 1, 2).mapIndexed { index, offset ->
+            return listOf(-1, 6, 7, 8, 9, 0, 10, 2).mapIndexed { index, offset ->
                 if (offset >= 0) bytes[offset]++
                 ControlSample(index * 1000L, index == 0, bytes).encode()
             }.joinToString("\n")

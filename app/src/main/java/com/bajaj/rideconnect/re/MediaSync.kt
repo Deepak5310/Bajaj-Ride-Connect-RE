@@ -1,10 +1,6 @@
 package com.bajaj.rideconnect.re
 
-import android.media.AudioManager
 import kotlin.math.roundToInt
-
-internal fun volumeStream(call: PulsarProtocol.Call): Int =
-    if (call == PulsarProtocol.Call.ACTIVE) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
 
 internal class VolumeScale(private val min: Int, private val max: Int) {
     fun tenths(step: Int): Int {
@@ -15,7 +11,7 @@ internal class VolumeScale(private val min: Int, private val max: Int) {
     fun step(level: Int, previous: Int): Int {
         if (max <= min) return min
         val target = min + (level * (max - min) / 10.0).roundToInt()
-        // Coarse voice streams can round the first press back to the same step.
+        // Coarse volume ranges can round the first press back to the same step.
         // During a rapid sequence, keep following the requested absolute levels.
         val delta = if (tenths(target) == previous) level.compareTo(previous) else 0
         return (target + delta).coerceIn(min, max)

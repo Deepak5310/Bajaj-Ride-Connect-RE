@@ -30,7 +30,6 @@ class PulsarProtocolTest {
     fun testBuildCompactTelemetryFrameStructure() {
         val frame = PulsarProtocol.buildCompactTelemetryFrame(
             batteryPercent = 85,
-            signalBars = 4,
             volumeLevel = 7,
             isHeadset = true,
             seqCounter = 0x2A.toByte()
@@ -56,14 +55,26 @@ class PulsarProtocolTest {
     }
 
     @Test
+    fun batteryUpdatesLeaveSignalFixedAndUnusedFieldsIdle() {
+        for (bars in 0..4) {
+            val frame = PulsarProtocol.buildCompactTelemetryFrame(batteryPercent = bars * 20)
+            assertEquals(bars shl 3, frame[1].toInt())
+            assertEquals(4, frame[2].toInt())
+            assertEquals(0, frame[3].toInt())
+            assertEquals(1, frame[4].toInt())
+            assertTrue(frame.slice(5..52).all { it.toInt() == 0 })
+        }
+    }
+
+    @Test
     fun testBuildCompactTelemetryFrameVolumeClamping() {
         val frameUnder = PulsarProtocol.buildCompactTelemetryFrame(
-            batteryPercent = 50, signalBars = 3, volumeLevel = -5, isHeadset = false
+            batteryPercent = 50, volumeLevel = -5, isHeadset = false
         )
         assertEquals(0, frameUnder[0].toInt() and 0x0F)
 
         val frameOver = PulsarProtocol.buildCompactTelemetryFrame(
-            batteryPercent = 50, signalBars = 3, volumeLevel = 15, isHeadset = false
+            batteryPercent = 50, volumeLevel = 15, isHeadset = false
         )
         assertEquals(10, frameOver[0].toInt() and 0x0F)
     }
@@ -198,15 +209,15 @@ class PulsarProtocolTest {
     }
 
     @Test
-    fun callAndDismissRequireOneFreshUnambiguousPress() {
+    fun dismissRequiresOneFreshUnambiguousPress() {
         val packet = ByteArray(20)
         packet[2] = -1
         assertNull(decoder.decode(packet))
         packet[2] = 0
-        assertTrue(decoder.decode(packet)!!.rejectOrDismiss)
+        assertTrue(decoder.decode(packet)!!.dismissHud)
         assertNull(decoder.decode(packet))
         packet[1]++
-        assertTrue(decoder.decode(packet)!!.acceptCall)
+        assertFalse(decoder.decode(packet)!!.hasAction())
         packet[1]++
         packet[2]++
         assertFalse(decoder.decode(packet)!!.hasAction())
@@ -250,7 +261,7 @@ class PulsarProtocolTest {
             val event = requireNotNull(decoder.decode(frame))
             assertTrue(event.musicPlay)
             assertTrue(acks.receive(event, frame))
-            val status = PulsarProtocol.buildCompactTelemetryFrame(80, 2, acks = acks)
+            val status = PulsarProtocol.buildCompactTelemetryFrame(80, acks = acks)
             assertEquals(frame[6], status[7])
         }
     }

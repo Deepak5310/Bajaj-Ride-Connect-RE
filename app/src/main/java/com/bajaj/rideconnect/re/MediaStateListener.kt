@@ -50,8 +50,7 @@ class MediaStateListener(context: Context) {
     val mediaTrackInfo: StateFlow<MediaTrackInfo> = _mediaTrackInfo.asStateFlow()
     var bleMediaSender: BleMediaSender? = null
     var onVolumeSync: ((level: Int, changed: Boolean) -> Unit)? = null
-    private var stream = AudioManager.STREAM_MUSIC
-    private var volume = VolumeSync(getCurrentVolumeTenths())
+    private val volume = VolumeSync(getCurrentVolumeTenths())
     private val volumeRecheck = Runnable { onSystemVolumeChanged() }
     private val skips = TrackSkips(::skipNext, ::skipPrevious)
 
@@ -397,15 +396,6 @@ class MediaStateListener(context: Context) {
         onSystemVolumeChanged()
     }
 
-    internal fun updateVolumeStream(call: PulsarProtocol.Call) {
-        val next = volumeStream(call)
-        if (stream == next) return
-        handler.removeCallbacks(volumeRecheck)
-        stream = next
-        volume = VolumeSync(getCurrentVolumeTenths())
-        onVolumeSync?.invoke(volume.level, false)
-    }
-
     fun handleHandlebarEvent(ev: PulsarProtocol.HandlebarEvent) {
         if (ev.volumeChanged) {
             val changed = volume.fromCluster(
@@ -415,7 +405,6 @@ class MediaStateListener(context: Context) {
             if (changed) onSystemVolumeChanged()
         }
 
-        if (stream == AudioManager.STREAM_VOICE_CALL) return
         when {
             ev.musicNext || ev.musicPrev -> skips.dispatch(ev.musicNext, SystemClock.uptimeMillis())
             ev.musicPlay -> dispatchTransportAction(KeyEvent.KEYCODE_MEDIA_PLAY) { play() }
@@ -424,13 +413,15 @@ class MediaStateListener(context: Context) {
         }
     }
 
-    private fun AudioManager.volumeScale() = VolumeScale(getStreamMinVolume(stream), getStreamMaxVolume(stream))
+    private fun AudioManager.volumeScale() = VolumeScale(
+        getStreamMinVolume(AudioManager.STREAM_MUSIC), getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    )
 
     private fun setVolumeFromCluster(level: Int): Boolean {
         val audio = audioManager ?: return false
         return try {
             val target = audio.volumeScale().step(level, volume.level)
-            audio.setStreamVolume(stream, target, AudioManager.FLAG_SHOW_UI)
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI)
             true
         } catch (e: RuntimeException) {
             Log.w(TAG, "Could not change volume: ${e.message}")
@@ -441,7 +432,7 @@ class MediaStateListener(context: Context) {
     private fun getCurrentVolumeTenths(): Int {
         try {
             val am = audioManager ?: return 5
-            return am.volumeScale().tenths(am.getStreamVolume(stream))
+            return am.volumeScale().tenths(am.getStreamVolume(AudioManager.STREAM_MUSIC))
         } catch (_: Exception) {
         }
         return 5
