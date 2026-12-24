@@ -156,47 +156,4 @@ object PulsarProtocol {
         fun hasAction(): Boolean =
             acceptCall || rejectOrDismiss || musicPlay || musicPause || musicNext || musicPrev || musicStop || volumeChanged
     }
-
-    private var lastVolumeNibble = -1
-    private var lastRawPacket: ByteArray? = null
-
-    @Synchronized
-    fun resetHandlebarCounters() {
-        lastVolumeNibble = -1
-        lastRawPacket = null
-    }
-
-    @Synchronized
-    fun syncAuthoritativeVolume(vol: Int) {
-        lastVolumeNibble = vol
-    }
-
-    @Synchronized
-    fun parseHandlebarPacket(data: ByteArray?): HandlebarEvent? {
-        if (data == null || data.size < MIN_CONTROL_BYTES) return null
-
-        val previous = lastRawPacket
-        val volNibble = data[0].toInt() and 0x0F
-        val volumeChanged = volNibble != lastVolumeNibble
-        if (!volumeChanged && previous != null && previous.contentEquals(data)) return null
-
-        lastVolumeNibble = volNibble
-        lastRawPacket = data.clone()
-        if (previous == null) return null
-
-        fun delta(index: Int) = (data[index] - previous[index]) and 0xFF
-        val next = delta(8) != 0
-        // Require an unambiguous single press for call control, including 255 -> 0.
-        return HandlebarEvent(
-            acceptCall = delta(1) == 1 && delta(2) == 0,
-            rejectOrDismiss = delta(2) == 1 && delta(1) == 0,
-            musicPlay = delta(6) != 0,
-            musicPause = delta(7) != 0,
-            musicNext = next,
-            musicPrev = !next && delta(9) != 0,
-            musicStop = delta(10) != 0,
-            volumeChanged = volumeChanged,
-            volumeLevel = volNibble
-        )
-    }
 }

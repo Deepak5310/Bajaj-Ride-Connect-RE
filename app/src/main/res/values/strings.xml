@@ -72,4 +72,5 @@
     <string name="media_pause">Pause</string>
     <string name="media_seek">Playback position</string>
     <string name="bike_search">Find bike</string>
+    <string name="monitor_only">Monitor only</string>
 </resources>

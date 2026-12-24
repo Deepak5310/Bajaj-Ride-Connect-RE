@@ -111,6 +111,25 @@ Service UUID: 0010676e-6972-6565-6e69-676e4543544f
 
 ---
 
+## Handlebar diagnostics (debug builds only)
+
+While parked, open the HUD gear and scroll down to **Handlebar diagnostics**.
+Enable **Monitor only** before connecting. The header confirms the setting, which survives
+a restart. Bike notifications still update the decoder. Phone actions from the handlebars,
+including volume and HUD dismissal, are blocked. Touch controls and normal outbound ride
+data still work. Disable sharing separately if you want to keep phone information private.
+
+- **Record** starts a fresh capture. Press one switch at a time. Note which button you pressed,
+  its duration and the cluster screen. **Save** keeps the latest nonempty capture privately
+  on the phone. Recording stops at 256 frames. Saving replaces the previous capture.
+- **Replay** steps through the saved bytes using an independent decoder. With no recording,
+  **Demo** shows synthetic packets. Neither sends commands. Real bike presses still work
+  during replay unless Monitor only is enabled.
+- **Clear recording** removes the saved trace. For offline analysis, copy the debug preferences
+  with `adb shell run-as com.bajaj.rideconnect.re cat shared_prefs/handlebar.xml`.
+  The capture contains elapsed milliseconds, B (baseline) or N (notification) and hex bytes
+  from `0a10`. No phone numbers, notification text or Bluetooth addresses are added.
+
 ## Testing without a motorcycle
 
 Run the same checks as CI with the Gradle wrapper. On Windows use `./gradlew.bat`.

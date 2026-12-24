@@ -50,7 +50,7 @@ class MediaStateListener(context: Context) {
     private val _mediaTrackInfo = MutableStateFlow(MediaTrackInfo(hasPermission = false))
     val mediaTrackInfo: StateFlow<MediaTrackInfo> = _mediaTrackInfo.asStateFlow()
     var bleMediaSender: BleMediaSender? = null
-    var onVolumeChangedExternally: ((Int) -> Unit)? = null
+    var onVolumeSync: ((level: Int, changed: Boolean) -> Unit)? = null
     private val volume = VolumeSync(getCurrentVolumeTenths())
     private val volumeRecheck = Runnable { onSystemVolumeChanged() }
     private val skips = TrackSkips(::skipNext, ::skipPrevious)
@@ -397,11 +397,8 @@ class MediaStateListener(context: Context) {
             val changed = volume.fromCluster(
                 ev.volumeLevel, SystemClock.uptimeMillis(), ::setVolumeFromCluster
             )
-            PulsarProtocol.syncAuthoritativeVolume(volume.level)
-            if (changed) {
-                onVolumeChangedExternally?.invoke(volume.level)
-                onSystemVolumeChanged()
-            }
+            onVolumeSync?.invoke(volume.level, changed)
+            if (changed) onSystemVolumeChanged()
         }
 
         when {
@@ -445,8 +442,7 @@ class MediaStateListener(context: Context) {
         if (delay > 0L) {
             handler.postDelayed(volumeRecheck, delay)
         } else if (volume.fromPhone(getCurrentVolumeTenths())) {
-            PulsarProtocol.syncAuthoritativeVolume(volume.level)
-            onVolumeChangedExternally?.invoke(volume.level)
+            onVolumeSync?.invoke(volume.level, true)
         }
     }
 
@@ -455,7 +451,7 @@ class MediaStateListener(context: Context) {
         PulsarNotificationService.setSessionUpdateListener(null)
         handler.removeCallbacksAndMessages(null)
         bleMediaSender = null
-        onVolumeChangedExternally = null
+        onVolumeSync = null
         releaseSessions()
         try {
             context.contentResolver.unregisterContentObserver(settingsObserver)

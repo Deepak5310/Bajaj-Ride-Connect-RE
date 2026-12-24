@@ -57,6 +57,7 @@ class PulsarBleManager(context: Context) {
     private var bluetoothAdapter: BluetoothAdapter? = null
     private var bluetoothGatt: BluetoothGatt? = null
 
+    internal val monitor = controlMonitorFactory(this.context)
     private var session: GattSession? = null
     private val operationTimeout = Runnable { session?.timeout() }
     private var scanBeforeDirectRetry = false
@@ -372,7 +373,8 @@ class PulsarBleManager(context: Context) {
                 prefs.edit { putString(KEY_LAST_MAC, deviceAddress) }
                 _connectionState.value = _connectionState.value.copy(phase = LinkPhase.LINKED)
             },
-            onFailure = ::recover
+            onFailure = ::recover,
+            monitor = monitor
         )
         session?.connect()
     }
@@ -442,7 +444,6 @@ class PulsarBleManager(context: Context) {
         val gatt = bluetoothGatt
         bluetoothGatt = null
         _connectionState.value = BleConnectionState()
-        PulsarProtocol.resetHandlebarCounters()
         if (gatt != null && hasConnectPermission()) {
             try {
                 gatt.disconnect()
@@ -494,6 +495,10 @@ class PulsarBleManager(context: Context) {
         val writable = BluetoothGattCharacteristic.PROPERTY_WRITE or
             BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE
         if (characteristic.properties and writable != 0) session?.enqueue(uuid, data)
+    }
+
+    internal fun syncVolume(level: Int) {
+        session?.controls?.syncAuthoritativeVolume(level)
     }
 
     fun sendTelemetry(
@@ -636,10 +641,8 @@ class PulsarBleManager(context: Context) {
         private fun handleControls(
             gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray
         ) {
-            if (characteristic.uuid == CHAR_CONTROLS_UUID && current(gatt)?.ready == true) {
-                PulsarProtocol.parseHandlebarPacket(value)?.takeIf { it.hasAction() }?.let {
-                    handlebarListener?.invoke(it)
-                }
+            if (characteristic.uuid == CHAR_CONTROLS_UUID) {
+                current(gatt)?.notification(value)?.let { handlebarListener?.invoke(it) }
             }
         }
 
@@ -655,6 +658,7 @@ class PulsarBleManager(context: Context) {
     }
 
     fun destroy() {
+        monitor?.close()
         try {
             context.unregisterReceiver(bluetoothStateReceiver)
         } catch (_: Exception) {

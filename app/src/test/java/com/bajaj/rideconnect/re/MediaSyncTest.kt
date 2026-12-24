@@ -58,14 +58,14 @@ class MediaSyncTest {
         val commands = mutableListOf<String>()
         val skips = TrackSkips({ commands.add("next") }, { commands.add("previous") })
         val packet = ByteArray(20)
-        PulsarProtocol.resetHandlebarCounters()
+        val decoder = ControlDecoder()
         packet[9] = -1
-        assertNull(PulsarProtocol.parseHandlebarPacket(packet))
+        assertNull(decoder.decode(packet))
         packet[9] = 0
-        val event = requireNotNull(PulsarProtocol.parseHandlebarPacket(packet))
+        val event = requireNotNull(decoder.decode(packet))
         assertTrue(event.musicPrev)
         skips.dispatch(event.musicNext, 5_000)
-        assertNull(PulsarProtocol.parseHandlebarPacket(packet))
+        assertNull(decoder.decode(packet))
         skips.dispatch(forward = false, now = 5_120)
         assertEquals(listOf("previous"), commands)
         skips.dispatch(forward = true, now = 5_250)

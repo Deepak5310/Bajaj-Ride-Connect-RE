@@ -1,11 +1,11 @@
 package com.bajaj.rideconnect.re
 
+import androidx.compose.runtime.Composable
 import com.bajaj.rideconnect.re.GattSession.Step
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import java.util.UUID
 
@@ -21,12 +21,8 @@ class GattSessionTest {
     private var acceptWrites = true
     private val baseline = ByteArray(20).apply { this[8] = 12 }
 
-    @Before
-    fun resetCounters() {
-        PulsarProtocol.resetHandlebarCounters()
-    }
-
-    private fun newLink(): GattSession = GattSession(
+    private fun newLink(monitor: ControlMonitor? = null): GattSession = GattSession(
+        monitor = monitor,
         start = {
             steps.add(it)
             it != reject
@@ -63,9 +59,9 @@ class GattSessionTest {
         assertEquals(1, connections)
         assertTrue(link.ready)
         assertNull(timeout)
-        assertNull(PulsarProtocol.parseHandlebarPacket(baseline))
+        assertNull(link.notification(baseline))
         val next = baseline.copyOf().apply { this[8]++ }
-        assertTrue(PulsarProtocol.parseHandlebarPacket(next)?.musicNext == true)
+        assertTrue(link.notification(next)?.musicNext == true)
     }
 
     @Test
@@ -211,5 +207,31 @@ class GattSessionTest {
         link.written(media, true)
         assertNull(timeout)
         assertTrue(link.ready)
+    }
+
+    @Test
+    fun monitorSuppressesAllActionsButAdvancesTheLiveBaseline() {
+        val observed = mutableListOf<Boolean>()
+        val monitor = object : ControlMonitor {
+            override var monitorOnly = true
+            override fun observe(packet: ByteArray, baseline: Boolean, event: PulsarProtocol.HandlebarEvent?) {
+                observed.add(baseline)
+            }
+            override fun close() = Unit
+            @Composable override fun Panel() = Unit
+        }
+        val link = newLink(monitor)
+        assertNull(link.notification(baseline))
+        link.handshake()
+        link.baseline(baseline, true)
+        val frame = baseline.copyOf().apply { this[0] = 3; this[1]++; this[8]++ }
+        assertNull(link.notification(frame))
+        monitor.monitorOnly = false
+        assertNull(link.notification(frame))
+        frame[7]++
+        val event = requireNotNull(link.notification(frame))
+        assertTrue(event.musicPause)
+        assertFalse(event.acceptCall || event.musicNext || event.volumeChanged)
+        assertEquals(listOf(true, false, false, false), observed)
     }
 }

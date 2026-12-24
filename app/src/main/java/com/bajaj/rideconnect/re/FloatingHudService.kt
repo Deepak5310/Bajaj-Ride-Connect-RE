@@ -87,7 +87,10 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 bleManager.sendMedia(title, artist, album, pos, dur, state)
             }
 
-        mediaStateListener.onVolumeChangedExternally = phoneStateMonitor::dispatchTelemetry
+        mediaStateListener.onVolumeSync = { level, changed ->
+            bleManager.syncVolume(level)
+            if (changed) phoneStateMonitor.dispatchTelemetry(level)
+        }
 
         lifecycleScope.launch {
             bleManager.connectionState.collect { state ->
@@ -209,9 +212,13 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
                     CockpitHud(
                         connection = bleState,
+                        monitorOnly = bleManager.monitor?.monitorOnly == true,
                         dismissCount = dismissCount,
                         sharingPanel = {
-                            SharingPanel(rideBridge, mediaInfo.hasPermission, ::openNotificationListenerSettings)
+                            SharingPanel(
+                                rideBridge, mediaInfo.hasPermission, bleManager.monitor,
+                                ::openNotificationListenerSettings
+                            )
                         },
                         mediaInfo = mediaInfo,
                         onExpandedChanged = { expanded ->

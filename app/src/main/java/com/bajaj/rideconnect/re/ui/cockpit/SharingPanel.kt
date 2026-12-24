@@ -26,12 +26,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.bajaj.rideconnect.re.ControlMonitor
 import com.bajaj.rideconnect.re.R
 import com.bajaj.rideconnect.re.RideBridge
 import com.bajaj.rideconnect.re.RideFeature
 
 @Composable
-internal fun SharingPanel(bridge: RideBridge, hasAccess: Boolean, onRequestAccess: () -> Unit) {
+internal fun SharingPanel(
+    bridge: RideBridge, hasAccess: Boolean, monitor: ControlMonitor?, onRequestAccess: () -> Unit
+) {
     val colors = MaterialTheme.colorScheme
     val scroll = rememberScrollState()
     Column(
@@ -93,5 +96,6 @@ internal fun SharingPanel(bridge: RideBridge, hasAccess: Boolean, onRequestAcces
                 )
             }
         }
+        monitor?.Panel()
     }
 }

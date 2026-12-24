@@ -5,16 +5,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import java.nio.charset.StandardCharsets
 
 class PulsarProtocolTest {
 
-    @Before
-    fun setUp() {
-        PulsarProtocol.resetHandlebarCounters()
-    }
+    private val decoder = ControlDecoder()
 
     @Test
     fun testBatteryLevelCalculation() {
@@ -145,15 +141,15 @@ class PulsarProtocolTest {
         initialPacket[9] = 0x01 // Prev ctr 1
         initialPacket[10] = 0x00 // Stop ctr 0
 
-        val firstResult = PulsarProtocol.parseHandlebarPacket(initialPacket)
+        val firstResult = decoder.decode(initialPacket)
         assertNull("First packet primes baseline and must return null", firstResult)
 
-        val duplicateResult = PulsarProtocol.parseHandlebarPacket(initialPacket)
+        val duplicateResult = decoder.decode(initialPacket)
         assertNull("Duplicate identical packet must return null", duplicateResult)
 
         val nextPacket = initialPacket.clone()
         nextPacket[8] = 0x08 // Next ctr incremented to 8
-        val nextResult = PulsarProtocol.parseHandlebarPacket(nextPacket)
+        val nextResult = decoder.decode(nextPacket)
         assertNotNull(nextResult)
         assertTrue(nextResult!!.musicNext)
         assertFalse(nextResult.musicPrev)
@@ -165,11 +161,11 @@ class PulsarProtocolTest {
     fun testHandlebarVolumeChangeParsing() {
         val initialPacket = ByteArray(20) { 0 }
         initialPacket[0] = 0x04
-        PulsarProtocol.parseHandlebarPacket(initialPacket)
+        decoder.decode(initialPacket)
 
         val volUpPacket = initialPacket.clone()
         volUpPacket[0] = 0x05
-        val volResult = PulsarProtocol.parseHandlebarPacket(volUpPacket)
+        val volResult = decoder.decode(volUpPacket)
         assertNotNull(volResult)
         assertTrue(volResult!!.volumeChanged)
         assertEquals(5, volResult.volumeLevel)
@@ -179,23 +175,23 @@ class PulsarProtocolTest {
     fun testAuthoritativeVolumeSyncAfterPulseRejection() {
         val baseline = ByteArray(20) { 0 }
         baseline[0] = 0x03
-        PulsarProtocol.parseHandlebarPacket(baseline)
+        decoder.decode(baseline)
 
         // Cluster emits release pulse 0
         val pulsePacket = baseline.clone()
         pulsePacket[0] = 0x00
-        val pulseResult = PulsarProtocol.parseHandlebarPacket(pulsePacket)
+        val pulseResult = decoder.decode(pulsePacket)
         assertNotNull(pulseResult)
         assertTrue(pulseResult!!.volumeChanged)
         assertEquals(0, pulseResult.volumeLevel)
 
         // MediaStateListener rejects the pulse and calls syncAuthoritativeVolume(3)
-        PulsarProtocol.syncAuthoritativeVolume(3)
+        decoder.syncAuthoritativeVolume(3)
 
         // Rider later intentionally steps down to 0
         val realMutePacket = baseline.clone()
         realMutePacket[0] = 0x00
-        val realMuteResult = PulsarProtocol.parseHandlebarPacket(realMutePacket)
+        val realMuteResult = decoder.decode(realMutePacket)
         assertNotNull("Intentional mute to 0 must be parsed after authoritative resync", realMuteResult)
         assertTrue(realMuteResult!!.volumeChanged)
         assertEquals(0, realMuteResult.volumeLevel)
@@ -205,19 +201,18 @@ class PulsarProtocolTest {
     fun callAndDismissRequireOneFreshUnambiguousPress() {
         val packet = ByteArray(20)
         packet[2] = -1
-        assertNull(PulsarProtocol.parseHandlebarPacket(packet))
+        assertNull(decoder.decode(packet))
         packet[2] = 0
-        assertTrue(PulsarProtocol.parseHandlebarPacket(packet)!!.rejectOrDismiss)
-        assertNull(PulsarProtocol.parseHandlebarPacket(packet))
+        assertTrue(decoder.decode(packet)!!.rejectOrDismiss)
+        assertNull(decoder.decode(packet))
         packet[1]++
-        assertTrue(PulsarProtocol.parseHandlebarPacket(packet)!!.acceptCall)
+        assertTrue(decoder.decode(packet)!!.acceptCall)
         packet[1]++
         packet[2]++
-        assertFalse(PulsarProtocol.parseHandlebarPacket(packet)!!.hasAction())
+        assertFalse(decoder.decode(packet)!!.hasAction())
         packet[2] = 4
-        assertFalse(PulsarProtocol.parseHandlebarPacket(packet)!!.hasAction())
-        PulsarProtocol.resetHandlebarCounters()
+        assertFalse(decoder.decode(packet)!!.hasAction())
         packet[2]++
-        assertNull(PulsarProtocol.parseHandlebarPacket(packet))
+        assertNull(ControlDecoder().decode(packet))
     }
 }

@@ -83,6 +83,7 @@ fun CockpitHud(
     modifier: Modifier = Modifier,
     connection: BleConnectionState = BleConnectionState(),
     dismissCount: Int = 0,
+    monitorOnly: Boolean = false,
     sharingPanel: @Composable () -> Unit = {},
     mediaInfo: MediaTrackInfo = MediaTrackInfo(),
     onExpandedChanged: (Boolean) -> Unit = {},
@@ -121,7 +122,7 @@ fun CockpitHud(
                     .statusBarsPadding()
                     .padding(horizontal = 10.dp)
             ) {
-                DockHeader(sharing, onSettings = { sharing = !sharing }, onCollapse = {
+                DockHeader(sharing, monitorOnly, onSettings = { sharing = !sharing }, onCollapse = {
                     isManuallyCollapsed = true
                 })
                 Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp))) {
@@ -149,14 +150,14 @@ fun CockpitHud(
 }
 
 @Composable
-private fun DockHeader(sharing: Boolean, onSettings: () -> Unit, onCollapse: () -> Unit) {
+private fun DockHeader(sharing: Boolean, monitorOnly: Boolean, onSettings: () -> Unit, onCollapse: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().height(54.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         BoxWithConstraints(Modifier.weight(1f).padding(start = 4.dp)) {
-            val showMark = !sharing && maxWidth >= 100.dp
+            val showMark = !sharing && !monitorOnly && maxWidth >= 100.dp
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -165,7 +166,13 @@ private fun DockHeader(sharing: Boolean, onSettings: () -> Unit, onCollapse: () 
                     Icon(painterResource(R.drawable.ic_hud_mark), null, Modifier.size(22.dp), tint = Color.Unspecified)
                 }
                 Text(
-                    stringResource(if (sharing) R.string.sharing else R.string.app_name),
+                    stringResource(
+                        when {
+                            monitorOnly -> R.string.monitor_only
+                            sharing -> R.string.sharing
+                            else -> R.string.app_name
+                        }
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.onBackground,
                     maxLines = 1,

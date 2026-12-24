@@ -8,10 +8,12 @@ internal class GattSession(
     private val write: (UUID, ByteArray) -> Boolean,
     private val setTimeout: (Long?) -> Unit,
     private val onReady: () -> Unit,
-    private val onFailure: (String) -> Unit
+    private val onFailure: (String) -> Unit,
+    private val monitor: ControlMonitor? = null
 ) {
     enum class Step { CONNECT, MTU, DISCOVER, SUBSCRIBE, BASELINE }
 
+    val controls = ControlDecoder()
     private var waitingFor: Step? = Step.CONNECT
     private var closed = false
     private val pending = linkedMapOf<UUID, ByteArray>()
@@ -57,8 +59,19 @@ internal class GattSession(
     fun baseline(data: ByteArray?, success: Boolean) {
         if (closed || waitingFor != Step.BASELINE) return
         val valid = success && data != null && data.size >= PulsarProtocol.MIN_CONTROL_BYTES
-        if (valid) PulsarProtocol.parseHandlebarPacket(data)
+        if (valid) {
+            controls.decode(data)
+            monitor?.observe(data, baseline = true, event = null)
+        }
         complete(Step.BASELINE, valid)
+    }
+
+    fun notification(data: ByteArray): PulsarProtocol.HandlebarEvent? {
+        if (!ready) return null
+        val event = controls.decode(data)
+        monitor?.observe(data, baseline = false, event = event)
+        if (monitor?.monitorOnly == true) return null
+        return event?.takeIf { it.hasAction() }
     }
 
     fun enqueue(uuid: UUID, frame: ByteArray) {
