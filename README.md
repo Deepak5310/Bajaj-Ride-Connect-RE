@@ -100,6 +100,24 @@ Service UUID: 0010676e-6972-6565-6e69-676e4543544f
 
 ---
 
+## Testing without a motorcycle
+
+Run the same checks as CI with the Gradle wrapper. On Windows use `./gradlew.bat`.
+
+```bash
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+```
+
+- `GattSessionTest` drives the production connection sequence with fake GATT callbacks. It simulates missing and out-of-order callbacks, failed subscriptions, malformed baseline reads, write failures and late completions.
+- `PulsarProtocolTest` checks frame layout, UTF-8 truncation, counter baselines and volume resynchronization.
+- On a phone, toggle Bluetooth off and on with no bike nearby. The HUD should stay unlinked and allow another connection attempt.
+
+For a bench test, use a second BLE peripheral that advertises the OTC service above. Expose writable `0210`, write-without-response `0610` and readable, notifiable `0a10` with a CCCD. Support an MTU of at least 108. Start with a 20-byte zero baseline and increment byte 8 once, then repeat the packet. Expect one Next command. Remove the CCCD and reconnect. The HUD should never show LINKED. Restore the CCCD and verify recovery.
+
+A real cluster is still needed to confirm firmware timing, button release pulses and LCD rendering.
+
+---
+
 ## Build & Install
 
 ```bash

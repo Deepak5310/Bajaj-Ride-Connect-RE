@@ -1,0 +1,174 @@
+package com.bajaj.rideconnect.re
+
+import com.bajaj.rideconnect.re.GattSession.Step
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.UUID
+
+class GattSessionTest {
+    private val media = UUID.fromString(PulsarProtocol.CHAR_MEDIA_UUID)
+    private val telemetry = UUID.fromString(PulsarProtocol.CHAR_TELEMETRY_UUID)
+    private val steps = mutableListOf<Step>()
+    private val writes = mutableListOf<Pair<UUID, Byte>>()
+    private val failures = mutableListOf<String>()
+    private var timeout: Long? = null
+    private var connections = 0
+    private var reject: Step? = null
+    private var acceptWrites = true
+    private val baseline = ByteArray(20).apply { this[8] = 12 }
+
+    @Before
+    fun resetCounters() {
+        PulsarProtocol.resetHandlebarCounters()
+    }
+
+    private fun newLink(): GattSession = GattSession(
+        start = {
+            steps.add(it)
+            it != reject
+        },
+        write = { uuid, data ->
+            writes.add(uuid to data.first())
+            acceptWrites
+        },
+        setTimeout = { timeout = it },
+        onReady = { connections++ },
+        onFailure = { failures.add(it) }
+    ).apply { connect() }
+
+    private fun GattSession.handshake() {
+        complete(Step.CONNECT, true)
+        complete(Step.MTU, true)
+        complete(Step.DISCOVER, true)
+        complete(Step.SUBSCRIBE, true)
+    }
+
+    @Test
+    fun onlyValidBaselineUnlocksWritesAndPrimesCountersOnce() {
+        val link = newLink()
+        assertEquals(15_000L, timeout)
+        link.complete(Step.DISCOVER, true)
+        link.handshake()
+        assertEquals(Step.entries, steps)
+        assertEquals(5_000L, timeout)
+        link.enqueue(media, byteArrayOf(1))
+        assertTrue(writes.isEmpty())
+        assertFalse(link.ready)
+        link.baseline(baseline, true)
+        link.baseline(ByteArray(20), true)
+        assertEquals(1, connections)
+        assertTrue(link.ready)
+        assertNull(timeout)
+        assertNull(PulsarProtocol.parseHandlebarPacket(baseline))
+        val next = baseline.copyOf().apply { this[8]++ }
+        assertTrue(PulsarProtocol.parseHandlebarPacket(next)?.musicNext == true)
+    }
+
+    @Test
+    fun everySetupTimeoutRejectsLateCallbacks() {
+        for (step in Step.entries) {
+            val link = newLink()
+            Step.entries.takeWhile { it != step }.forEach { link.complete(it, true) }
+            link.timeout()
+            link.complete(step, true)
+            link.baseline(baseline, true)
+            link.timeout()
+            assertFalse(link.ready)
+            assertNull(timeout)
+        }
+        assertEquals(Step.entries.size, failures.size)
+        assertEquals(0, connections)
+    }
+
+    @Test
+    fun immediateRejectionAndFailedSubscriptionNeverPublishReady() {
+        reject = Step.MTU
+        newLink().handshake()
+        reject = null
+        val link = newLink()
+        link.complete(Step.CONNECT, true)
+        link.complete(Step.MTU, true)
+        link.complete(Step.DISCOVER, true)
+        link.complete(Step.SUBSCRIBE, false)
+        link.baseline(baseline, true)
+        assertEquals(2, failures.size)
+        assertEquals(0, connections)
+    }
+
+    @Test
+    fun truncatedOrFailedBaselineCannotEnableControls() {
+        newLink().apply {
+            handshake()
+            baseline(ByteArray(10), true)
+        }
+        newLink().apply {
+            handshake()
+            baseline(baseline, false)
+        }
+        assertEquals(2, failures.size)
+        assertEquals(0, connections)
+    }
+
+    private fun readyLink() = newLink().apply {
+        handshake()
+        baseline(baseline, true)
+    }
+
+    @Test
+    fun writesAreSerializedAndSupersededFramesAreCoalesced() {
+        val link = readyLink()
+        link.enqueue(media, byteArrayOf(1))
+        link.enqueue(telemetry, byteArrayOf(2))
+        link.enqueue(telemetry, byteArrayOf(3))
+        link.written(telemetry, true)
+        assertEquals(1, writes.size)
+        assertEquals(1_000L, timeout)
+        link.written(media, true)
+        assertEquals(listOf(media to 1.toByte(), telemetry to 3.toByte()), writes)
+        link.written(telemetry, true)
+        assertNull(timeout)
+        link.timeout()
+        assertTrue(link.ready)
+    }
+
+    @Test
+    fun explicitFailureRetriesLatestValueOnce() {
+        val link = readyLink()
+        link.enqueue(media, byteArrayOf(1))
+        link.enqueue(media, byteArrayOf(2))
+        link.written(media, false)
+        assertEquals(listOf(media to 1.toByte(), media to 2.toByte()), writes)
+        link.written(media, false)
+        assertEquals(1, failures.size)
+        assertFalse(link.ready)
+    }
+
+    @Test
+    fun rejectedWriteCannotLeaveQueueBusy() {
+        acceptWrites = false
+        readyLink().enqueue(media, byteArrayOf(1))
+        assertEquals(2, writes.size)
+        assertEquals(1, failures.size)
+        assertNull(timeout)
+    }
+
+    @Test
+    fun timedOutWriteCannotReleaseNewerWriteOnSameUuid() {
+        val old = readyLink()
+        old.enqueue(media, byteArrayOf(1))
+        old.enqueue(media, byteArrayOf(2))
+        old.timeout()
+        val replacement = readyLink()
+        replacement.enqueue(media, byteArrayOf(3))
+        replacement.enqueue(telemetry, byteArrayOf(4))
+        old.written(media, true)
+        assertEquals(2, writes.size)
+        replacement.written(media, true)
+        assertEquals(3, writes.size)
+        assertEquals(1, failures.size)
+    }
+}

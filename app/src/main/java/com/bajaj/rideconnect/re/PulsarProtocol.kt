@@ -10,6 +10,8 @@ object PulsarProtocol {
     const val CHAR_CONTROLS_UUID: String = "0a10676e-6972-6565-6e69-676e4543544f"
     const val CCCD_DESCRIPTOR_UUID: String = "00002902-0000-1000-8000-00805f9b34fb"
 
+    internal const val MEDIA_BYTES = 105
+    internal const val MIN_CONTROL_BYTES = 11
     private const val MAX_MEDIA_FIELD_BYTES = 32
 
     fun getBatteryLevel(percent: Int): Int = (percent / 20).coerceIn(0, 4)
@@ -44,7 +46,7 @@ object PulsarProtocol {
         durationSec: Int,
         playbackState: Int
     ): ByteArray {
-        val frame = ByteArray(105)
+        val frame = ByteArray(MEDIA_BYTES)
         frame[0] = 0x01.toByte()
 
         writeUtf8Field(frame, lengthOffset = 1, dataOffset = 2, text = title)
@@ -120,7 +122,7 @@ object PulsarProtocol {
 
     @Synchronized
     fun parseHandlebarPacket(data: ByteArray?): HandlebarEvent? {
-        if (data == null || data.size < 11) return null
+        if (data == null || data.size < MIN_CONTROL_BYTES) return null
 
         val prevRaw = lastRawPacket
         if (prevRaw != null && prevRaw.contentEquals(data)) {
