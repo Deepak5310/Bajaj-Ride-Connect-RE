@@ -96,6 +96,7 @@ import compose.icons.feathericons.Music
 import compose.icons.feathericons.Pause
 import compose.icons.feathericons.Play
 import compose.icons.feathericons.Power
+import compose.icons.feathericons.Settings
 import compose.icons.feathericons.SkipBack
 import compose.icons.feathericons.SkipForward
 import kotlinx.coroutines.delay
@@ -125,6 +126,7 @@ fun CockpitHud(
     isBleConnected: Boolean = false,
     isBleBusy: Boolean = false,
     dismissCount: Int = 0,
+    sharingPanel: @Composable () -> Unit = {},
     mediaInfo: MediaTrackInfo = MediaTrackInfo(),
     onExpandedChanged: (Boolean) -> Unit = {},
     onPlayPauseToggle: () -> Unit = {},
@@ -157,6 +159,7 @@ fun CockpitHud(
         ) { expanded ->
             if (expanded) {
                 RiderDock(
+                    sharingPanel = sharingPanel,
                     bikeName = bikeName,
                     bikeStatus = bikeStatus,
                     isBleConnected = isBleConnected,
@@ -193,6 +196,7 @@ fun CockpitHud(
 
 @Composable
 private fun RiderDock(
+    sharingPanel: @Composable () -> Unit,
     bikeName: String,
     bikeStatus: String,
     isBleConnected: Boolean,
@@ -208,6 +212,7 @@ private fun RiderDock(
     onExitApp: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showSharing by remember { mutableStateOf(false) }
     Surface(
         modifier = modifier.fillMaxSize(),
         shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
@@ -262,8 +267,18 @@ private fun RiderDock(
                     }
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
-
+                HudCircleButton(
+                    onClick = { showSharing = !showSharing },
+                    contentDescription = stringResource(if (showSharing) R.string.show_media else R.string.sharing)
+                ) {
+                    Icon(
+                        imageVector = if (showSharing) FeatherIcons.Music else FeatherIcons.Settings,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = CockpitAccent
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
                 HudCircleButton(
                     onClick = onCollapse,
                     contentDescription = stringResource(R.string.cd_collapse_hud)
@@ -277,18 +292,21 @@ private fun RiderDock(
                 }
             }
 
-            // Media Control Card
-            MediaControlCard(
-                mediaInfo = mediaInfo,
-                onPlayPauseToggle = onPlayPauseToggle,
-                onSkipNext = onSkipNext,
-                onSkipPrevious = onSkipPrevious,
-                onSeek = onSeek,
-                onRequestNotificationPermission = onRequestNotificationPermission,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            )
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (showSharing) {
+                    sharingPanel()
+                } else {
+                    MediaControlCard(
+                        mediaInfo = mediaInfo,
+                        onPlayPauseToggle = onPlayPauseToggle,
+                        onSkipNext = onSkipNext,
+                        onSkipPrevious = onSkipPrevious,
+                        onSeek = onSeek,
+                        onRequestNotificationPermission = onRequestNotificationPermission,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
 
             // Cockpit Footer Deck
             CockpitFooterDeck(

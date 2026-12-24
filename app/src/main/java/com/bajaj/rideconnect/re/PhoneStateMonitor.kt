@@ -11,6 +11,7 @@ import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 
 class PhoneStateMonitor(
@@ -24,6 +25,27 @@ class PhoneStateMonitor(
 
     private var battery = BatteryReading()
     private var isRunning = false
+    private var alerts = PulsarProtocol.Alerts()
+    private var liveSignal = false
+
+    internal fun updateRideState(newAlerts: PulsarProtocol.Alerts, useLiveSignal: Boolean) {
+        if (alerts == newAlerts && liveSignal == useLiveSignal) return
+        alerts = newAlerts
+        liveSignal = useLiveSignal
+        if (isRunning) dispatchTelemetry()
+    }
+
+    private fun signalBars(): Int {
+        if (!liveSignal) return DUMMY_SIGNAL_BARS
+        return try {
+            context.getSystemService(TelephonyManager::class.java)?.signalStrength?.level ?: 0
+        } catch (_: SecurityException) {
+            0
+        } catch (_: UnsupportedOperationException) {
+            0
+        }
+    }
+
     private val volumeObserver = object : ContentObserver(handler) {
         override fun onChange(selfChange: Boolean) {
             if (isRunning) mediaStateListener.onSystemVolumeChanged()
@@ -63,9 +85,10 @@ class PhoneStateMonitor(
         }
         bleManager.sendTelemetry(
             batteryPercent = battery.percent ?: return,
-            signalBars = DUMMY_SIGNAL_BARS,
+            signalBars = signalBars(),
             volumeLevel = volumeLevel,
-            isHeadset = isHeadsetConnected()
+            isHeadset = isHeadsetConnected(),
+            alerts = alerts
         )
     }
 

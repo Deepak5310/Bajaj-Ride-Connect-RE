@@ -2,7 +2,7 @@
     <!-- Application & Vehicle Identity -->
     <string name="app_name">My Pulsar</string>
     <string name="bike_name">PULSAR NS400Z</string>
-    <string name="no_bike_connected">NO BIKE CONNECTED</string>
+    <string name="no_bike_connected">NO BIKE</string>
 
     <!-- BLE Connection States -->
     <string name="status_linked">LINKED</string>
@@ -60,4 +60,14 @@
     <string name="overlay_unavailable">HUD could not open. Check Display over other apps and reopen My Pulsar.</string>
     <string name="location_scan_hint">Allow Location in app settings to scan for new bikes. Paired bikes still work.</string>
     <string name="status_permission">ALLOW SCAN</string>
+    <string name="sharing">Bike sharing</string>
+    <string name="show_media">Show media controls</string>
+    <string name="sharing_hint">Connect a paired bike to enable sharing.</string>
+    <string name="sharing_active">Save choices for this paired bike</string>
+    <string name="share_turns">Maps turns</string>
+    <string name="share_calls">Caller ID and answer or decline</string>
+    <string name="share_missed">Missed calls</string>
+    <string name="share_senders">SMS and WhatsApp senders</string>
+    <string name="share_signal">Cell signal</string>
+    <string name="clear_sharing">Clear saved choices</string>
 </resources>

@@ -64,6 +64,7 @@ class PulsarBleManager(context: Context) {
     private val _connectionState = MutableStateFlow(BleConnectionState())
     val connectionState: StateFlow<BleConnectionState> = _connectionState.asStateFlow()
 
+    internal var onBondChanged: (() -> Unit)? = null
     var handlebarListener: ((PulsarProtocol.HandlebarEvent) -> Unit)? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -75,7 +76,9 @@ class PulsarBleManager(context: Context) {
 
     private val bluetoothStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == BluetoothAdapter.ACTION_STATE_CHANGED) {
+            if (intent?.action == BluetoothDevice.ACTION_BOND_STATE_CHANGED && session?.ready == true) {
+                onBondChanged?.invoke()
+            } else if (intent?.action == BluetoothAdapter.ACTION_STATE_CHANGED) {
                 val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
                 when (state) {
                     BluetoothAdapter.STATE_ON -> {
@@ -123,7 +126,9 @@ class PulsarBleManager(context: Context) {
     init {
         val manager = this.context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         manager?.let { this.bluetoothAdapter = it.adapter }
-        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+        val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED).apply {
+            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        }
         ContextCompat.registerReceiver(
             this.context, bluetoothStateReceiver, filter, ContextCompat.RECEIVER_EXPORTED
         )
@@ -462,14 +467,44 @@ class PulsarBleManager(context: Context) {
         _connectionState.value = BleConnectionState(LinkPhase.OFF)
     }
 
+    internal fun pairedAddress(): String? {
+        if (!hasConnectPermission() || session?.ready != true) return null
+        return try {
+            bluetoothGatt?.device?.takeIf { it.bondState == BluetoothDevice.BOND_BONDED }?.address
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
+    internal fun sendTurn(turn: Turn?) {
+        sendOptional(CHAR_NAV_UUID, PulsarProtocol.buildTurnFrame(turn))
+    }
+
+    internal fun sendAlert(type: PulsarProtocol.AlertType, sender: String) {
+        val uuid = if (type == PulsarProtocol.AlertType.MISSED_CALL) CHAR_MISSED_UUID else CHAR_ALERT_UUID
+        sendOptional(uuid, PulsarProtocol.buildAlertFrame(type, sender))
+    }
+
+    internal fun cancelAlert(missed: Boolean) {
+        session?.cancel(if (missed) CHAR_MISSED_UUID else CHAR_ALERT_UUID)
+    }
+
+    private fun sendOptional(uuid: UUID, data: ByteArray) {
+        val characteristic = bluetoothGatt?.getService(SERVICE_UUID)?.getCharacteristic(uuid) ?: return
+        val writable = BluetoothGattCharacteristic.PROPERTY_WRITE or
+            BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE
+        if (characteristic.properties and writable != 0) session?.enqueue(uuid, data)
+    }
+
     fun sendTelemetry(
-        batteryPercent: Int, signalBars: Int, volumeLevel: Int, isHeadset: Boolean
+        batteryPercent: Int, signalBars: Int, volumeLevel: Int, isHeadset: Boolean,
+        alerts: PulsarProtocol.Alerts
     ) {
         val link = session?.takeIf { it.ready } ?: return
         telemetrySeq++
         link.enqueue(
             CHAR_TELEMETRY_UUID, PulsarProtocol.buildCompactTelemetryFrame(
-                batteryPercent, signalBars, volumeLevel, isHeadset, telemetrySeq
+                batteryPercent, signalBars, volumeLevel, isHeadset, telemetrySeq, alerts
             )
         )
     }
@@ -487,13 +522,16 @@ class PulsarBleManager(context: Context) {
     private fun writeFrame(uuid: UUID, data: ByteArray): Boolean {
         val gatt = bluetoothGatt ?: return false
         if (!hasConnectPermission()) return false
-        val writeType = if (uuid == CHAR_MEDIA_UUID) {
-            BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-        } else {
-            BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-        }
         return try {
             val characteristic = gatt.getService(SERVICE_UUID)?.getCharacteristic(uuid) ?: return false
+            val properties = characteristic.properties
+            val noResponse = properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0
+            val acknowledged = properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0
+            val writeType = if (noResponse && (uuid == CHAR_MEDIA_UUID || !acknowledged)) {
+                BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            } else {
+                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val status = gatt.writeCharacteristic(
                     characteristic, data, writeType
@@ -632,6 +670,9 @@ class PulsarBleManager(context: Context) {
         private const val SCAN_TIMEOUT_MS = 20000L
 
         private val SERVICE_UUID: UUID = UUID.fromString(PulsarProtocol.SERVICE_UUID)
+        private val CHAR_NAV_UUID = UUID.fromString(PulsarProtocol.CHAR_NAV_UUID)
+        private val CHAR_MISSED_UUID = UUID.fromString(PulsarProtocol.CHAR_MISSED_UUID)
+        private val CHAR_ALERT_UUID = UUID.fromString(PulsarProtocol.CHAR_ALERT_UUID)
         private val CHAR_TELEMETRY_UUID: UUID = UUID.fromString(PulsarProtocol.CHAR_TELEMETRY_UUID)
         private val CHAR_MEDIA_UUID: UUID = UUID.fromString(PulsarProtocol.CHAR_MEDIA_UUID)
         private val CHAR_CONTROLS_UUID: UUID = UUID.fromString(PulsarProtocol.CHAR_CONTROLS_UUID)

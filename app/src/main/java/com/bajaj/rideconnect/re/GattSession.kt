@@ -16,7 +16,9 @@ internal class GattSession(
     private var closed = false
     private val pending = linkedMapOf<UUID, ByteArray>()
 
-    private class Write(val uuid: UUID, val frame: ByteArray, val retry: Boolean = false)
+    private class Write(val uuid: UUID, val frame: ByteArray, val retry: Boolean = false) {
+        var cancelled = false
+    }
 
     private var active: Write? = null
 
@@ -65,6 +67,11 @@ internal class GattSession(
         if (active == null) drain()
     }
 
+    fun cancel(uuid: UUID) {
+        pending.remove(uuid)
+        active?.takeIf { it.uuid == uuid }?.cancelled = true
+    }
+
     private fun drain() {
         val uuid = pending.keys.firstOrNull() ?: return
         send(Write(uuid, pending.getValue(uuid)))
@@ -80,7 +87,7 @@ internal class GattSession(
     fun written(uuid: UUID, success: Boolean) {
         val task = active ?: return
         if (closed || task.uuid != uuid) return
-        if (success) {
+        if (success || task.cancelled) {
             setTimeout(null)
             active = null
             drain()

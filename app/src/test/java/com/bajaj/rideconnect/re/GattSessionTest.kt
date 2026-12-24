@@ -193,4 +193,23 @@ class GattSessionTest {
         assertEquals(36_000, writes.size)
         assertTrue(failures.isEmpty())
     }
+
+    @Test
+    fun withdrawingSharingCancelsQueuedAndRetryingAlerts() {
+        val link = newLink()
+        link.handshake()
+        link.baseline(baseline, true)
+        val sender = UUID.fromString(PulsarProtocol.CHAR_ALERT_UUID)
+        val missed = UUID.fromString(PulsarProtocol.CHAR_MISSED_UUID)
+        link.enqueue(sender, byteArrayOf(1))
+        link.enqueue(missed, byteArrayOf(2))
+        link.enqueue(media, byteArrayOf(3))
+        link.cancel(sender)
+        link.cancel(missed)
+        link.written(sender, false)
+        assertEquals(listOf(sender, media), writes.map { it.first })
+        link.written(media, true)
+        assertNull(timeout)
+        assertTrue(link.ready)
+    }
 }

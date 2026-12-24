@@ -13,27 +13,34 @@ class PulsarNotificationService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        connected = WeakReference(this)
+        refreshRide()
         Log.i(TAG, "Pulsar Notification Listener connected.")
         notifyUpdate()
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        if (connected?.get() === this) {
+            connected = null
+            refreshRide()
+        }
         Log.i(TAG, "Pulsar Notification Listener disconnected.")
         requestRebindIfGranted(this)
         notifyUpdate()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        handleMediaNotification(sbn)
+        handleNotification(sbn, posted = true)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        handleMediaNotification(sbn)
+        handleNotification(sbn, posted = false)
     }
 
-    private fun handleMediaNotification(sbn: StatusBarNotification?) {
+    private fun handleNotification(sbn: StatusBarNotification?, posted: Boolean) {
         val notification = sbn?.notification ?: return
+        if (ride?.get()?.observes(sbn.packageName) == true) refreshRide(if (posted) sbn.key else null)
         if (notification.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true) {
             notifyUpdate()
         }
@@ -49,6 +56,24 @@ class PulsarNotificationService : NotificationListenerService() {
 
     companion object {
         private const val TAG = "PulsarNotificationSvc"
+
+        private var connected: WeakReference<PulsarNotificationService>? = null
+        private var ride: WeakReference<RideBridge>? = null
+
+        internal fun watch(bridge: RideBridge?) {
+            ride = bridge?.let { WeakReference(it) }
+            refreshRide()
+        }
+
+        internal fun refreshRide(postedKey: String? = null) {
+            val bridge = ride?.get() ?: return
+            val notifications = try {
+                connected?.get()?.activeNotifications
+            } catch (_: SecurityException) {
+                null
+            }
+            bridge.refresh(notifications.orEmpty().filter { bridge.observes(it.packageName) }, postedKey)
+        }
 
         @Volatile
         private var sessionListenerRef: WeakReference<SessionUpdateListener>? = null

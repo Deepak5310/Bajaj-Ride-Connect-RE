@@ -36,6 +36,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.bajaj.rideconnect.re.ui.cockpit.CockpitHud
+import com.bajaj.rideconnect.re.ui.cockpit.SharingPanel
 import com.bajaj.rideconnect.re.ui.theme.MyPulsarTheme
 import kotlinx.coroutines.launch
 
@@ -55,6 +56,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var isExpanded: Boolean = true
     private lateinit var mediaStateListener: MediaStateListener
     private lateinit var bleManager: PulsarBleManager
+    private lateinit var rideBridge: RideBridge
     private lateinit var phoneStateMonitor: PhoneStateMonitor
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -70,9 +72,15 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         mediaStateListener = MediaStateListener(this)
         phoneStateMonitor = PhoneStateMonitor(this, bleManager, mediaStateListener)
 
+        rideBridge = RideBridge(this, bleManager, phoneStateMonitor)
+        bleManager.onBondChanged = rideBridge::bind
         bleManager.handlebarListener = { ev ->
-            if (ev.rejectOrDismiss && isExpanded) dismissCount++
-            mediaStateListener.handleHandlebarEvent(ev)
+            if (ev.acceptCall || ev.rejectOrDismiss) {
+                val handled = rideBridge.handleButton(ev.acceptCall)
+                if (!handled && ev.rejectOrDismiss && isExpanded) dismissCount++
+            } else {
+                mediaStateListener.handleHandlebarEvent(ev)
+            }
         }
 
         mediaStateListener.bleMediaSender =
@@ -91,6 +99,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 } else {
                     phoneStateMonitor.stop()
                 }
+                rideBridge.bind()
             }
         }
 
@@ -210,6 +219,9 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         isBleConnected = bleState.isConnected,
                         isBleBusy = bleState.busy,
                         dismissCount = dismissCount,
+                        sharingPanel = {
+                            SharingPanel(rideBridge, mediaInfo.hasPermission, ::openNotificationListenerSettings)
+                        },
                         mediaInfo = mediaInfo,
                         onExpandedChanged = { expanded ->
                             if (isExpanded != expanded) {
@@ -343,6 +355,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         viewModelStore.clear()
 
+        rideBridge.close()
         if (::phoneStateMonitor.isInitialized) {
             phoneStateMonitor.stop()
         }

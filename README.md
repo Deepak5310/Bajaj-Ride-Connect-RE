@@ -17,12 +17,12 @@ A lightweight, distraction-free native Android companion app and floating Cockpi
 |---|:---:|:---:|
 | **APK Footprint** | ~75 MB+ (React Native / Bloatware) | **~1.8 MB** (Pure Native Kotlin + Compose) |
 | **Privacy & Telemetry** | Background analytics, Firebase, Zersys | **100% Offline** — Zero analytics, zero permissions bloat |
-| **Battery Consumption** | Heavy (Continuous GPS & Wi-Fi pollers) | **Near-Zero** (Event-driven BLE GATT state) |
+| **Battery Consumption** | Heavy (Continuous GPS & Wi-Fi pollers) | Balanced retry scans and linked-only phone telemetry |
 | **Navigation Mode** | Proprietary Mappls locked inside app | **Live Google Maps** + 30% Dynamic Floating Dock HUD |
 | **Switchgear Response** | Prone to lag and missed button triggers | **Instant response** (Tested on physical bike) |
 | **Volume Control** | Coarse steps, feedback loop stutters | **Smooth down to full mute (0)** + real-time sync |
 | **LCD Track Timer** | Elapsed playback timer frequently freezes | **Continuous 1-second progress ticker** |
-| **Connection Recovery** | Requires manual app foregrounding | **Instant auto-reconnect** via saved cluster MAC |
+| **Connection Recovery** | Requires manual app foregrounding | **Automatic retry** with a 3.5 to 60 second backoff |
 
 ---
 
@@ -77,15 +77,26 @@ Left switch block controls (based on Pulsar NS400Z):
 
 ---
 
-## Pending & Deferred Tasks
+## Optional bike sharing
 
-Features mapped from official protocol frames, but deferred from active SIM-less build for zero permissions:
+Open the gear in the landscape HUD while parked. Connect a paired bike, then enable the
+features you want to share. Each switch defaults to off. The app saves the choices for
+one paired Bluetooth address. Enabling a feature on a different bike replaces the old
+selection. **Clear saved choices** works even when the bike is offline. The music icon
+returns to the media controls.
 
-- [ ] **Incoming Calls & Caller ID (`0210`, `0a10`)**: Telephony listener, cluster caller name, and handlebar accept/reject.
-- [ ] **Dynamic Network Signal Sync (`0210`)**: Currently streams constant 4 bars (`DUMMY_SIGNAL_BARS = 4`) for SIM-less motorcycle setups; real-time cellular signal polling deferred.
-- [ ] **Missed Calls (`0310`)**: 74-byte missed call frames and counter in `0210` telemetry.
-- [ ] **SMS & WhatsApp Alerts (`0410`)**: 40-byte text notification banners to cluster dot-matrix LCD.
-- [ ] **Cluster TBT Navigation (`0110`)**: Google Maps notification scraping bridge to 48-byte turn frames.
+| Switch | What the cluster receives | Limits |
+|---|---|---|
+| Maps turns | A 48-byte `0110` turn frame, including street, distances and ETA | Requires ongoing Google Maps navigation with a recognized English metric instruction, remaining distance and ETA. Missing or unsupported guidance clears the last arrow. |
+| Caller ID and answer or decline | Dialer notification title and call state in `0210` | Byte 1 answers and byte 2 declines a single incoming call when the default dialer exposes a matching English action. No automatic answering or hang-up. |
+| Missed calls | Active missed-call notification count plus a 74-byte `0310` banner for a new post | Uses the default dialer. Older Android versions rely on English missed-call text. |
+| SMS and WhatsApp senders | Active message notification count plus a 40-byte `0410` banner with a sender name or notification title | Supports the default SMS app, WhatsApp and WhatsApp Business. Notification titles can include private information. Group summaries are excluded. |
+| Cell signal | Android signal level from 0 to 4 in `0210` | Reports 0 if unavailable. Leaving it off retains the four-bar SIM-less setting. |
+
+All features except cell signal need Android notification access. The app reads notification
+metadata locally and keeps no history. A notification count can differ from an unread message
+count. Optional characteristics must be writable on the cluster. Firmware compatibility,
+physical buttons, LCD formatting and live dialer behavior still need bike testing.
 
 ---
 
@@ -93,9 +104,9 @@ Features mapped from official protocol frames, but deferred from active SIM-less
 
 ```text
 Service UUID: 0010676e-6972-6565-6e69-676e4543544f
-├── Char 0210 (Telemetry, 55 B): Byte 0: Headset & Volume | Byte 1: Battery (0-4) | Byte 2: Signal (4 bars dummy)
+├── Char 0210 (Telemetry, 55 B): Byte 0: Headset & Volume | Byte 1: Battery (0-4) | Byte 2: Signal | Bytes 13/15: Alert counts
 ├── Char 0610 (Media, 105 B):    Bytes 1-33: Title | Bytes 34-66: Artist | Bytes 67-99: Album | Bytes 100-104: Time & State
-└── Char 0a10 (Controls, 20 B):  Byte 0: Vol nibble | Byte 6/7: Play/Pause | Byte 8: Next | Byte 9: Prev | Byte 2: Dismiss / reject
+└── Char 0a10 (Controls, 20 B):  Byte 0: Vol nibble | Byte 6/7: Play/Pause | Byte 8: Next | Byte 9: Prev | Byte 1: Answer | Byte 2: Dismiss / reject
 ```
 
 ---
@@ -110,11 +121,15 @@ Run the same checks as CI with the Gradle wrapper. On Windows use `./gradlew.bat
 
 - `GattSessionTest` drives the production connection sequence with fake GATT callbacks. It simulates missing and out-of-order callbacks, failed subscriptions, malformed baseline reads, write failures and late completions.
 - `PulsarProtocolTest` checks frame layout, UTF-8 truncation, counter baselines and volume resynchronization.
+- `RideFramesTest` checks synthetic Maps notifications, distance encoding, checksums, call fields and sender truncation. `CallControlsTest` checks stale calls, device selection and action matching without calling anyone.
+- `BatteryReadingTest` checks missing and invalid battery readings. `ReconnectDelayTest` checks the retry cap and manual reset.
 - `MediaSyncTest` simulates timed volume changes, release pulses and invalid playback timestamps. LCD time fields saturate at 65,535 seconds.
 - On a phone, toggle Bluetooth off and on with no bike nearby. The HUD should stay unlinked and allow another connection attempt.
 - Play a track for at least five seconds and tap Previous once. Check the player handles one command. Some players restart the current track. Revoke notification access and check the HUD clears the track. Grant it again and verify the current track returns.
 
 For a bench test, use a second BLE peripheral that advertises the OTC service above. Expose writable `0210`, write-without-response `0610` and readable, notifiable `0a10` with a CCCD. Support an MTU of at least 108. Start with a 20-byte zero baseline and increment byte 8 once, then repeat the packet. Expect one Next command. Remove the CCCD and reconnect. The HUD should never show LINKED. Restore the CCCD and verify recovery. For volume, start the phone at 3/10. Send byte 0 values 2, 1 and 0 at 100 ms intervals, then 1 and a quick 0. Expect mute followed by a rise to 1 with the release pulse ignored. Change phone volume within 500 ms of a cluster change and check the next telemetry frame reflects it.
+
+To exercise optional sharing, bond the test peripheral and add writable `0110`, `0310` and `0410` characteristics. Keep the switches off initially and check that no optional packets arrive. Enable each switch separately. Use a test account with synthetic contacts and navigation instructions. Verify that clearing the choices resets the call and message counts, clears active guidance and prevents further banners. Reconnect and verify the switches stay off.
 
 A real cluster is still needed to confirm firmware timing, button release pulses and LCD rendering.
 
