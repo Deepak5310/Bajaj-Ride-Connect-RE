@@ -67,6 +67,7 @@ internal fun SharingPanel(
             TextButton(onClick = bridge::forget) { Text(stringResource(R.string.clear_sharing)) }
         }
         RideFeature.entries.forEach { feature ->
+            if (feature == RideFeature.END_CALL && RideFeature.CALLS !in bridge.enabled) return@forEach
             val checked = feature in bridge.enabled
             val allowed = bridge.paired && (checked || hasAccess || feature == RideFeature.SIGNAL)
             HorizontalDivider(color = colors.outlineVariant)

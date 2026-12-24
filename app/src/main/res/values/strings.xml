@@ -64,6 +64,7 @@
     <string name="sharing_active">Only shared with this bike</string>
     <string name="share_turns">Maps turns</string>
     <string name="share_calls">Caller ID and controls</string>
+    <string name="share_end_call">Allow ending active calls</string>
     <string name="share_missed">Missed calls</string>
     <string name="share_senders">SMS and WhatsApp senders</string>
     <string name="share_signal">Cell signal</string>

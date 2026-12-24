@@ -48,12 +48,18 @@ Left switch block controls (based on Pulsar NS400Z):
               └──────────────┘
 ```
 
-| Switch | Gesture | Media Action | BLE `0a10` Byte |
+| Switch | Gesture | Action | BLE `0a10` Byte |
 |:---:|:---:|---|:---:|
 | `SET` | Single-press | **Play / Pause Toggle** | `Byte 6` (Play) / `Byte 7` (Pause) |
 | `▲` | Tap / Long-press | **Volume Up** (Tap) / **Next Track** (Hold $\ge 1$s) | `Byte 0` (Vol nibble) / `Byte 8` (Next counter) |
 | `▼` | Tap / Long-press | **Volume Down** (Tap down to mute `0`) / **Prev Track** (Hold $\ge 1$s) | `Byte 0` (Vol nibble) / `Byte 9` (Prev counter) |
-| `⊃` | Single-press | **Collapse HUD** (pending physical verification) | `Byte 2` (also used for call rejection) |
+| `SET` | Incoming call, tap under 1 s | **Answer** | Byte 1 |
+| `⊃` | Incoming call, tap under 1 s | **Decline** | Byte 2 |
+| `⊃` | Active call, gesture unverified | **End** if explicitly enabled | Byte 2 expected |
+| `⊃` | Single-press outside calls | **Collapse HUD** (pending physical verification) | Byte 2 |
+
+The NS400Z owner's manual (printed page 22) describes the two incoming-call taps.
+Confirm the counters on your cluster with **Monitor only** before using live controls.
 
 ---
 
@@ -88,10 +94,17 @@ return to the media controls.
 | Switch | What the cluster receives | Limits |
 |---|---|---|
 | Maps turns | A 48-byte `0110` turn frame, including street, distances and ETA | Requires ongoing Google Maps navigation with a recognized English metric instruction, remaining distance and ETA. Missing or unsupported guidance clears the last arrow. |
-| Caller ID and answer or decline | Dialer notification title and call state in `0210` | Byte 1 answers and byte 2 declines a single incoming call when the default dialer exposes a matching English action. No automatic answering or hang-up. |
+| Caller ID and controls | Dialer notification title and call state in 0210 | Byte 1 answers and byte 2 declines a single incoming call. During a recognized active call, volume targets voice audio and bike playback commands are ignored. |
+| Allow ending active calls | No extra data | Optional byte 2 hang-up. Appears under caller controls and resets to off when they are disabled. Requires a dialer call timer, an explicit end action and at least two seconds in the active state. |
 | Missed calls | Active missed-call notification count plus a 74-byte `0310` banner for a new post | Uses the default dialer. Older Android versions rely on English missed-call text. |
 | SMS and WhatsApp senders | Active message notification count plus a 40-byte `0410` banner with a sender name or notification title | Supports the default SMS app, WhatsApp and WhatsApp Business. Notification titles can include private information. Group summaries are excluded. |
 | Cell signal | Android signal level from 0 to 4 in `0210` | Reports 0 if unavailable. Leaving it off retains the four-bar SIM-less setting. |
+
+Call buttons use the default dialer in the current profile. Android 12+ can supply
+structured notification actions in any language. The fallback matches exact English
+action labels. A changed notification, multiple call notifications or an unsupported action
+can block the command. The app never sends a rejection SMS. Voice volume respects
+the phone's minimum step. Ending a call restores the media volume display.
 
 All features except cell signal need Android notification access. The app reads notification
 metadata locally and keeps no history. A notification count can differ from an unread message
@@ -106,7 +119,7 @@ physical buttons, LCD formatting and live dialer behavior still need bike testin
 Service UUID: 0010676e-6972-6565-6e69-676e4543544f
 ├── Char 0210 (Telemetry, 55 B): Byte 0: Headset & Volume | Byte 1: Battery (0-4) | Byte 2: Signal | Bytes 13/15: Alert counts
 ├── Char 0610 (Media, 105 B):    Bytes 1-33: Title | Bytes 34-66: Artist | Bytes 67-99: Album | Bytes 100-104: Time & State
-└── Char 0a10 (Controls, 20 B):  Byte 0: Vol nibble | Byte 6/7: Play/Pause | Byte 8: Next | Byte 9: Prev | Byte 1: Answer | Byte 2: Dismiss / reject
+└── Char 0a10 (Controls, 20 B):  Byte 0: Vol nibble | Byte 6/7: Play/Pause | Byte 8: Next | Byte 9: Prev | Byte 1: Answer | Byte 2: Dismiss / reject / optional end
 ```
 
 ---
@@ -144,6 +157,20 @@ data still work. Disable sharing separately if you want to keep phone informatio
   with `adb shell run-as com.bajaj.rideconnect.re cat shared_prefs/handlebar.xml`.
   The capture contains elapsed milliseconds, B (baseline) or N (notification) and hex bytes
   from `0a10`. No phone numbers, notification text or Bluetooth addresses are added.
+
+### Parked bike verification
+
+1. Note the cluster model and firmware if available. With **Monitor only** on, connect
+   and record one button at a time. Include releases, repeated taps and a reconnect.
+   Check the counters against the table and confirm reconnect starts with a fresh baseline.
+2. Enable **Caller ID and controls** for the paired bike. With a consenting test caller,
+   record incoming taps on separate calls and check byte 2 during an active call.
+   Use the phone to answer or end calls while monitoring.
+3. After confirming the mapping, turn **Monitor only** off. Verify media, volume, incoming
+   answer and decline. Check that active-call volume leaves media volume unchanged.
+   Test the optional end switch last. Keep it off if the cluster uses another gesture or byte.
+4. Check the cluster display and receipt behavior with the compact 55-byte frame.
+   Record any mismatch and the firmware version before changing offsets for V2.
 
 ## Testing without a motorcycle
 

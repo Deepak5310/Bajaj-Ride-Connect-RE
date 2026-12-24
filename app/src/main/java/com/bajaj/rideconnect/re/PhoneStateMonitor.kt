@@ -30,6 +30,7 @@ class PhoneStateMonitor(
 
     internal fun updateRideState(newAlerts: PulsarProtocol.Alerts, useLiveSignal: Boolean) {
         if (alerts == newAlerts && liveSignal == useLiveSignal) return
+        mediaStateListener.updateVolumeStream(newAlerts.call)
         alerts = newAlerts
         liveSignal = useLiveSignal
         if (isRunning) dispatchTelemetry()

@@ -4,6 +4,8 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.os.Build
+import android.os.Process
+import android.os.SystemClock
 import android.provider.Telephony
 import android.service.notification.StatusBarNotification
 import android.telecom.TelecomManager
@@ -12,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.content.edit
+import androidx.core.os.BundleCompat
 import com.bajaj.rideconnect.re.PulsarProtocol.AlertType
 import com.bajaj.rideconnect.re.PulsarProtocol.Alerts
 import com.bajaj.rideconnect.re.PulsarProtocol.Call
@@ -19,6 +22,7 @@ import com.bajaj.rideconnect.re.PulsarProtocol.Call
 internal enum class RideFeature(val label: Int) {
     DIRECTIONS(R.string.share_turns),
     CALLS(R.string.share_calls),
+    END_CALL(R.string.share_end_call),
     MISSED(R.string.share_missed),
     MESSAGES(R.string.share_senders),
     SIGNAL(R.string.share_signal)
@@ -33,8 +37,7 @@ internal class RideBridge(
     private var dialer: String? = null
     private var sms: String? = null
     private var turn: Turn? = null
-    private var incoming: StatusBarNotification? = null
-    private var call = Call.IDLE
+    private var callNotification: Notification? = null
     private val controls = CallControls()
     private val banners = mutableMapOf<RideFeature, Pair<String, Long>>()
     private val StatusBarNotification.identity get() = key to postTime
@@ -48,7 +51,12 @@ internal class RideBridge(
 
     fun toggle(feature: RideFeature) {
         val address = ble.pairedAddress() ?: return
-        val next = if (feature in enabled) enabled - feature else enabled + feature
+        val next = when {
+            feature == RideFeature.END_CALL && RideFeature.CALLS !in enabled -> return
+            feature == RideFeature.CALLS && feature in enabled -> enabled - feature - RideFeature.END_CALL
+            feature in enabled -> enabled - feature
+            else -> enabled + feature
+        }
         prefs.edit {
             clear()
             if (next.isNotEmpty()) {
@@ -105,13 +113,13 @@ internal class RideBridge(
         }
 
         val calls = notifications.filter { it.packageName == dialer }
-        val ringing = calls.singleOrNull {
-            RideFeature.CALLS in enabled && it.notification.category == Notification.CATEGORY_CALL &&
-                !it.notification.isMissed()
+        val target = calls.singleOrNull {
+            RideFeature.CALLS in enabled && it.user == Process.myUserHandle() &&
+                it.notification.category == Notification.CATEGORY_CALL && !it.notification.isMissed()
         }
-        call = ringing?.notification?.callState() ?: Call.IDLE
-        incoming = ringing?.takeIf { call == Call.INCOMING }
-        controls.observe(incoming?.key)
+        val state = target?.notification?.callState() ?: Call.IDLE
+        callNotification = target?.notification?.takeUnless { state == Call.IDLE }
+        controls.observe(target?.let { CallSnapshot(it.key, it.postTime, state) }, SystemClock.elapsedRealtime())
 
         val missed = calls.filter { RideFeature.MISSED in enabled && it.notification.isMissed() }
         val messages = notifications.filter {
@@ -119,7 +127,7 @@ internal class RideBridge(
                 it.notification.category == Notification.CATEGORY_MESSAGE
         }
         phone.updateRideState(
-            Alerts(call, ringing?.notification?.title(), missed.size, messages.size),
+            Alerts(state, callNotification?.title(), missed.size, messages.size),
             RideFeature.SIGNAL in enabled
         )
 
@@ -154,12 +162,18 @@ internal class RideBridge(
 
     fun handleButton(accept: Boolean): Boolean {
         if (RideFeature.CALLS !in enabled) return false
-        val displayed = incoming?.identity
+        val displayed = controls.current
         PulsarNotificationService.refreshRide()
-        val target = incoming ?: return call != Call.IDLE
-        val action = target.notification.callAction(accept) ?: return true
+        val target = callNotification ?: return displayed != null || controls.current != null
+        val command = controls.action(
+            displayed, accept,
+            allowEnd = RideFeature.END_CALL in enabled && target.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER),
+            now = SystemClock.elapsedRealtime()
+        ) ?: return true
+        val action = target.callAction(command) ?: return true
+        if (action.creatorUserHandle != Process.myUserHandle()) return true
         val allowed = controls.claim(
-            displayed, target.identity, ble.pairedAddress(), prefs.getString(BIKE, null),
+            ble.pairedAddress(), prefs.getString(BIKE, null),
             action.creatorPackage, context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
         )
         if (!allowed) return true
@@ -180,6 +194,10 @@ internal class RideBridge(
             extras.getCharSequence(Notification.EXTRA_TEXT)?.contains("missed call", ignoreCase = true) == true
 
     private fun Notification.callState(): Call {
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)
+        if (text?.startsWith("Dialing", true) == true || text?.startsWith("Calling", true) == true) {
+            return Call.OUTGOING
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             when (extras.getInt(Notification.EXTRA_CALL_TYPE)) {
                 Notification.CallStyle.CALL_TYPE_INCOMING -> return Call.INCOMING
@@ -187,16 +205,25 @@ internal class RideBridge(
                 Notification.CallStyle.CALL_TYPE_SCREENING -> return Call.IDLE
             }
         }
-        return when {
-            callAction(true) != null -> Call.INCOMING
-            extras.getCharSequence(Notification.EXTRA_TEXT)?.startsWith("Dialing", true) == true -> Call.OUTGOING
-            flags and Notification.FLAG_ONGOING_EVENT != 0 -> Call.ACTIVE
-            else -> Call.IDLE
-        }
+        return callFromActions(
+            answer = callAction(CallAction.ANSWER) != null,
+            decline = callAction(CallAction.DECLINE) != null,
+            end = callAction(CallAction.END) != null,
+            ongoing = flags and Notification.FLAG_ONGOING_EVENT != 0
+        )
     }
 
-    private fun Notification.callAction(accept: Boolean): PendingIntent? =
-        actions?.singleOrNull { CallControls.matches(it.title, accept) }?.actionIntent
+    private fun Notification.callAction(command: CallAction): PendingIntent? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val key = when (command) {
+                CallAction.ANSWER -> Notification.EXTRA_ANSWER_INTENT
+                CallAction.DECLINE -> Notification.EXTRA_DECLINE_INTENT
+                CallAction.END -> Notification.EXTRA_HANG_UP_INTENT
+            }
+            if (extras.containsKey(key)) return BundleCompat.getParcelable(extras, key, PendingIntent::class.java)
+        }
+        return actions?.singleOrNull { command.matches(it.title) }?.actionIntent
+    }
 
     private fun Notification.directions(): Turn? {
         fun text(key: String) = extras.getCharSequence(key)?.toString().orEmpty()
