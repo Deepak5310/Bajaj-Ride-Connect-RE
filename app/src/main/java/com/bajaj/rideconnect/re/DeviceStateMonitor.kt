@@ -13,7 +13,7 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 
-class PhoneStateMonitor(
+class DeviceStateMonitor(
     context: Context,
     private val bleManager: PulsarBleManager,
     private val mediaStateListener: MediaStateListener,

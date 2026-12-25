@@ -303,7 +303,7 @@ private fun DockHeader(
 private fun BleConnectionState.title(): String = deviceName.ifBlank {
     stringResource(
         when {
-            isConnected -> R.string.bike_name
+            isConnected -> R.string.cluster_label
             busy -> R.string.bike_search
             else -> R.string.action_connect_bike
         }
@@ -474,7 +474,7 @@ private fun CockpitHudLandscapePreview() {
     MyPulsarTheme {
         CockpitHud(
             modifier = Modifier.fillMaxWidth(0.30f),
-            connection = BleConnectionState(LinkPhase.LINKED, "PULSAR6741"),
+            connection = BleConnectionState(LinkPhase.LINKED),
             mediaInfo = MediaTrackInfo(
                 title = "Night drive", artist = "City radio", isPlaying = true,
                 totalDuration = "3:20", durationSec = 200
@@ -487,5 +487,5 @@ private fun CockpitHudLandscapePreview() {
 @Preview(name = "Portrait tab", widthDp = 360, heightDp = 780)
 @Composable
 private fun CockpitHudPortraitPreview() {
-    MyPulsarTheme { CockpitHud(connection = BleConnectionState(LinkPhase.LINKED, "PULSAR6741")) }
+    MyPulsarTheme { CockpitHud(connection = BleConnectionState(LinkPhase.LINKED)) }
 }

@@ -18,7 +18,7 @@ internal class ControlDecoder {
 
         val previous = lastRawPacket
         val volNibble = data[0].toInt() and 0x0F
-        // A polled value can lag behind the phone even while other counters advance.
+        // A polled value can lag behind Android volume even while other counters advance.
         val volumeChanged = volNibble != lastVolumeNibble &&
             (!polled || previous == null || (previous[0].toInt() and 0x0F) != volNibble)
         if (!volumeChanged && previous != null && previous.contentEquals(data)) return null
@@ -27,7 +27,7 @@ internal class ControlDecoder {
         lastRawPacket = data.clone()
         if (previous == null) return null
 
-        // PULSAR6741 toggles media bits on each press and returns volume to zero on release.
+        // Switch frames toggle media bits on each press and return volume to zero on release.
         val switches = data.isSwitchFrame()
         val toggles = switches && previous.isSwitchFrame()
         fun delta(index: Int): Int {
@@ -46,7 +46,7 @@ internal class ControlDecoder {
         val next = delta(8) == 1
         val prev = delta(9) == 1
         val stop = delta(10) == 1
-        // NS400Z initializes both skip counters and its trailing sentinels after the first read.
+        // Some clusters initialize both skip counters and trailing markers after the first read.
         if (toggles && next && prev) return HandlebarEvent()
         if (next && prev && data.size >= 20 && previous.size >= 20 &&
             (17..19).all { previous[it].toInt() == 0 && data[it].toInt() == -1 }

@@ -474,7 +474,7 @@ class MediaStateListener internal constructor(context: Context, private val sett
         val delay = volume.remainingDelay(SystemClock.uptimeMillis())
         if (delay > 0L) {
             handler.postDelayed(volumeRecheck, delay)
-        } else if (volume.fromPhone(getCurrentVolumeTenths())) {
+        } else if (volume.fromSystem(getCurrentVolumeTenths())) {
             onVolumeSync?.invoke(volume.level, true)
         }
     }

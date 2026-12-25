@@ -13,7 +13,7 @@ class PulsarProtocolTest {
     private val decoder = ControlDecoder()
 
     @Test
-    fun ns400zMediaSwitchesToggleOnEachPressAndIgnoreRepeats() {
+    fun switchFramesToggleOnEachMediaPressAndIgnoreRepeats() {
         val controls = ControlDecoder()
         val frame = "0100000000000000000000000000000000FFFFFF000000000000".hexToByteArray()
         assertNull(controls.decode(frame))

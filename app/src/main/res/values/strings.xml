@@ -1,7 +1,7 @@
 <resources>
-    <!-- Application & Vehicle Identity -->
+    <!-- App and cluster -->
     <string name="app_name">My Pulsar</string>
-    <string name="bike_name">PULSAR NS400Z</string>
+    <string name="cluster_label">Instrument cluster</string>
 
     <!-- BLE Connection States -->
     <string name="status_linked">Connected</string>
@@ -10,7 +10,7 @@
 
     <!-- Now-Playing Media Track & Playback -->
     <string name="media_no_track">Nothing playing</string>
-    <string name="media_open_player">Start music on your phone</string>
+    <string name="media_open_player">Start music in a player</string>
     <string name="media_status_playing">Playing</string>
     <string name="media_status_paused">Paused</string>
     <string name="media_source_default">AUDIO</string>
@@ -32,7 +32,7 @@
 
     <!-- User Feedback & Toasts -->
     <string name="toast_connected">Connected: %1$s</string>
-    <string name="toast_connecting">Connecting to Pulsar&#8230;</string>
+    <string name="toast_connecting">Connecting to cluster&#8230;</string>
     <string name="toast_rotate_landscape">Rotate to landscape to view the Cockpit HUD</string>
     <string name="permission_bluetooth_required">Bluetooth permission is required to connect to the cluster</string>
     <string name="permission_overlay_required">Overlay permission is required for the Cockpit HUD</string>

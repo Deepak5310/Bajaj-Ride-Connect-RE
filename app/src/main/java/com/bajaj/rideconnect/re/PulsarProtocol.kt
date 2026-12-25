@@ -30,7 +30,7 @@ object PulsarProtocol {
         frame[0] = ((headsetBit shl 4) or (clampedVol and 0x0F) or 0xC0).toByte()
 
         frame[1] = (getBatteryLevel(batteryPercent) shl 3).toByte()
-        frame[2] = 4 // Fixed signal gauge for the SIM-less phone.
+        frame[2] = 4 // Fixed signal gauge. No cellular data is collected.
         frame[4] = 1 // Idle flag required by the compact layout.
         acks?.writeTo(frame)
 

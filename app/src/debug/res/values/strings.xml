@@ -1,6 +1,6 @@
 <resources>
     <string name="controls_blocked">Bike buttons are muted. Touch controls still work.</string>
-    <string name="controls_enabled">Live buttons control the phone. Replay only shows packets.</string>
+    <string name="controls_enabled">Live buttons control playback and the HUD. Replay only shows packets.</string>
     <string name="controls_live">Live &#8226; 0a10</string>
     <string name="controls_wait">Waiting for the bike</string>
     <string name="controls_step">Replay &#8226; %1$d of %2$d</string>

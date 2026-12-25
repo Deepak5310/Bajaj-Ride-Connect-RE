@@ -44,8 +44,7 @@ enum class LinkPhase(val label: Int) {
 
 data class BleConnectionState(
     val phase: LinkPhase = LinkPhase.STANDBY,
-    val deviceName: String = "",
-    val deviceAddress: String = ""
+    val deviceName: String = ""
 ) {
     val isConnected: Boolean get() = phase == LinkPhase.LINKED
     val busy: Boolean get() = phase == LinkPhase.CONNECTING || phase == LinkPhase.SCANNING
@@ -159,8 +158,7 @@ class PulsarBleManager(context: Context) {
         }
     }
 
-    private fun getDeviceName(device: BluetoothDevice?): String? {
-        device ?: return null
+    private fun getDeviceName(device: BluetoothDevice): String? {
         if (!hasConnectPermission()) return null
         return try {
             device.name
@@ -170,16 +168,9 @@ class PulsarBleManager(context: Context) {
         }
     }
 
-    private fun isMatchingCluster(name: String?, address: String?): Boolean {
-        if (address.isNullOrEmpty()) return false
-        val savedMac = prefs.getString(KEY_LAST_MAC, null)
-        if (!savedMac.isNullOrEmpty() && address.equals(savedMac, ignoreCase = true)) return true
-        name ?: return false
-        val upper = name.uppercase()
-        return upper.contains("PULSAR") || upper.contains("NS400") || upper.contains("DOMINAR") || upper.contains(
-            "BAJAJ"
-        ) || upper.contains("OTC") || upper.contains("CLUSTER")
-    }
+    // Some clusters omit the service UUID from advertisements. Always verify GATT before linking.
+    private fun hasClusterName(name: String?): Boolean =
+        !name.isNullOrBlank() && CLUSTER_HINTS.any { name.contains(it, ignoreCase = true) }
 
     private fun getAdapter(): BluetoothAdapter? {
         if (bluetoothAdapter == null || bluetoothAdapter?.isEnabled != true) {
@@ -250,24 +241,19 @@ class PulsarBleManager(context: Context) {
         val canScan = hasScanPermission()
         val savedMac = prefs.getString(KEY_LAST_MAC, null)
         // Skip direct connections for one scan after a failed handshake.
-        val paired = if (canScan && scanBeforeDirectRetry) null else try {
-            adapter.bondedDevices
-        } catch (e: SecurityException) {
-            Log.w(TAG, "SecurityException reading bonded devices: ${e.message}")
-            null
-        }
-
-        if (paired != null) {
-            val savedDevice = savedMac?.takeIf { it.isNotEmpty() }?.let { mac ->
-                paired.firstOrNull { it.address.equals(mac, ignoreCase = true) }
+        if (!canScan || !scanBeforeDirectRetry) {
+            val target = try {
+                val paired = adapter.bondedDevices.orEmpty()
+                paired.firstOrNull { it.address.equals(savedMac, ignoreCase = true) }
+                    ?: paired.firstOrNull { device -> device.uuids?.any { it.uuid == SERVICE_UUID } == true }
+                    ?: paired.firstOrNull { hasClusterName(getDeviceName(it)) }
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Could not read paired devices", e)
+                null
             }
-            val targetDevice = savedDevice ?: paired.firstOrNull {
-                isMatchingCluster(getDeviceName(it), it.address)
-            }
-            if (targetDevice != null) {
-                val name = getDeviceName(targetDevice)
-                Log.i(TAG, "Connecting to paired NS400Z cluster: $name [${targetDevice.address}]")
-                connect(targetDevice.address, name)
+            if (target != null) {
+                Log.i(TAG, "Connecting to paired cluster")
+                connect(target.address)
                 return
             }
         }
@@ -275,7 +261,7 @@ class PulsarBleManager(context: Context) {
         if (!canScan) {
             Log.w(TAG, "BLE scan permission not granted")
             if (!savedMac.isNullOrEmpty()) {
-                Log.i(TAG, "Falling back to direct GATT connect for saved MAC [$savedMac]")
+                Log.i(TAG, "Connecting to saved cluster without scanning")
                 connect(savedMac)
             } else {
                 _connectionState.value = BleConnectionState(LinkPhase.PERMISSION)
@@ -290,7 +276,7 @@ class PulsarBleManager(context: Context) {
         }
         try {
             _connectionState.value = BleConnectionState(LinkPhase.SCANNING)
-            Log.i(TAG, "Starting BLE scan for NS400Z peripheral...")
+            Log.i(TAG, "Scanning for a compatible cluster")
             val mode = when {
                 retry.atLimit -> ScanSettings.SCAN_MODE_LOW_POWER
                 retry.isBackingOff -> ScanSettings.SCAN_MODE_BALANCED
@@ -327,14 +313,12 @@ class PulsarBleManager(context: Context) {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             if (!isScanning) return
             val device = result.device
-            var name = getDeviceName(device)
-            if (name.isNullOrEmpty() && result.scanRecord != null) {
-                name = result.scanRecord?.deviceName
-            }
-            val advertisesOtcService =
-                result.scanRecord?.serviceUuids?.any { it.uuid == SERVICE_UUID } == true
-            if (advertisesOtcService || isMatchingCluster(name, device.address)) {
-                Log.i(TAG, "Discovered Pulsar cluster in BLE scan: $name [${device.address}]")
+            val record = result.scanRecord
+            val name = getDeviceName(device)?.takeIf { it.isNotBlank() } ?: record?.deviceName
+            val saved = device.address.equals(prefs.getString(KEY_LAST_MAC, null), ignoreCase = true)
+            val advertisesService = record?.serviceUuids?.any { it.uuid == SERVICE_UUID } == true
+            if (saved || advertisesService || hasClusterName(name)) {
+                Log.i(TAG, "Found a cluster candidate")
                 stopScan()
                 connect(device.address, name)
             }
@@ -355,8 +339,7 @@ class PulsarBleManager(context: Context) {
         val device = adapter.getRemoteDevice(deviceAddress)
         _connectionState.value = BleConnectionState(
             phase = LinkPhase.CONNECTING,
-            deviceName = deviceName ?: getDeviceName(device).orEmpty(),
-            deviceAddress = deviceAddress
+            deviceName = deviceName ?: getDeviceName(device).orEmpty()
         )
         session = GattSession(
             start = { step -> startStep(device, step) },
@@ -651,6 +634,7 @@ class PulsarBleManager(context: Context) {
         private const val TAG = "PulsarBleManager"
         private const val PREFS_NAME = "pulsar_ble_prefs"
         private const val KEY_LAST_MAC = "last_cluster_mac"
+        private val CLUSTER_HINTS = listOf("PULSAR", "DOMINAR", "BAJAJ", "OTC", "CLUSTER")
         private const val SCAN_TIMEOUT_MS = 20_000L
         private const val CONTROL_INTERVAL_MS = 120L
 

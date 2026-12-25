@@ -36,7 +36,7 @@ internal class VolumeScale(private val min: Int, private val max: Int) {
     }
 }
 
-/** Cluster levels are tenths. The phone may have a different number of steps. */
+/** Cluster levels are tenths. Android may have a different number of steps. */
 internal class VolumeSync(initialLevel: Int) {
     var level = initialLevel
         private set
@@ -55,7 +55,7 @@ internal class VolumeSync(initialLevel: Int) {
 
     fun remainingDelay(now: Long): Long = (settleUntil - now).coerceAtLeast(0L)
 
-    fun fromPhone(actual: Int): Boolean {
+    fun fromSystem(actual: Int): Boolean {
         if (level == actual) return false
         level = actual
         ignoreMuteUntil = 0L

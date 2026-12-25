@@ -8,8 +8,8 @@ import org.junit.Test
 
 class ControlCaptureTest {
     @Test
-    fun ns400zRideReplaysBothPauseEdgesAndEachSkipOnce() {
-        // Mi A3, 2026-12-25. Relative timestamps and 0a10 control bytes only.
+    fun capturedSwitchFramesReplayBothPauseEdgesAndEachSkipOnce() {
+        // Captured 0a10 control bytes with relative timestamps.
         val trace = """
             0 B 0100000000000000000000000000000000FFFFFF000000000000
             2717 N 0700000000000000000000000000000000FFFFFF000000000000

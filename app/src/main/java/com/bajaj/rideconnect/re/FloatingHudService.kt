@@ -72,7 +72,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var isExpanded: Boolean = true
     private lateinit var mediaStateListener: MediaStateListener
     private lateinit var bleManager: PulsarBleManager
-    private lateinit var phoneStateMonitor: PhoneStateMonitor
+    private lateinit var deviceStateMonitor: DeviceStateMonitor
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -86,11 +86,11 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         startInForeground()
         mediaStateListener = MediaStateListener(this, rideSettings)
         isExpanded = !hud.collapsed && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        phoneStateMonitor = PhoneStateMonitor(this, bleManager, mediaStateListener) {
+        deviceStateMonitor = DeviceStateMonitor(this, bleManager, mediaStateListener) {
             hud.notice = PillNotice.Battery(it)
         }
 
-        bleManager.onControlAck = phoneStateMonitor::triggerImmediateUpdate
+        bleManager.onControlAck = deviceStateMonitor::triggerImmediateUpdate
         bleManager.handlebarListener = { ev ->
             if (ev.dismissHud) {
                 if (isExpanded) hud.collapse(true)
@@ -103,18 +103,18 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             bleManager.syncVolume(level)
             if (changed) {
                 hud.notice = PillNotice.Volume(level)
-                phoneStateMonitor.triggerImmediateUpdate()
+                deviceStateMonitor.triggerImmediateUpdate()
             }
         }
 
-        phoneStateMonitor.start()
+        deviceStateMonitor.start()
         lifecycleScope.launch {
             bleManager.connectionState.collect { state ->
                 val linked = state.isConnected
                 val sender = if (linked) ClusterMedia(bleManager::sendMedia) else null
                 if (!mediaStateListener.setCluster(sender)) return@collect
                 hud.notice = PillNotice.Link(linked)
-                phoneStateMonitor.triggerImmediateUpdate()
+                deviceStateMonitor.triggerImmediateUpdate()
                 if (rideSettings[RideOption.VIBRATION]) signalLink(linked)
             }
         }
@@ -264,7 +264,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                                     this@FloatingHudService,
                                     getString(
                                         R.string.toast_connected,
-                                        bleState.deviceName.ifBlank { getString(R.string.bike_name) }
+                                        bleState.deviceName.ifBlank { getString(R.string.cluster_label) }
                                     ),
                                     Toast.LENGTH_SHORT
                                 ).show()
@@ -413,8 +413,8 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         viewModelStore.clear()
 
-        if (::phoneStateMonitor.isInitialized) {
-            phoneStateMonitor.stop()
+        if (::deviceStateMonitor.isInitialized) {
+            deviceStateMonitor.stop()
         }
 
         if (::bleManager.isInitialized) {

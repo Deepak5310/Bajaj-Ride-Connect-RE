@@ -52,7 +52,7 @@ class MediaSyncTest {
     }
 
     @Test
-    fun rapidMediaStepsNeverReverseDirectionBeforePhoneReadback() {
+    fun rapidMediaStepsNeverReverseDirectionBeforeSystemReadback() {
         val scale = VolumeScale(1, 5)
         val up = (1..10).map { scale.step(it, it - 1) }
         val down = (9 downTo 0).map { scale.step(it, it + 1) }
@@ -83,11 +83,11 @@ class MediaSyncTest {
     }
 
     @Test
-    fun ns400zReleaseAfterLastBarDoesNotMuteEvenDuringRapidSteps() {
+    fun switchFrameReleaseAfterLastBarDoesNotMuteEvenDuringRapidSteps() {
         val decoder = ControlDecoder()
         val frame = "0600000000000000000000000000000000FFFFFF000000000000".hexToByteArray()
         decoder.decode(frame)
-        volume.fromPhone(6)
+        volume.fromSystem(6)
         val received = listOf(0, 5, 0, 4, 0, 3, 0, 2, 0, 1, 0, 1, 0)
         received.forEachIndexed { index, raw ->
             frame[0] = raw.toByte()
@@ -104,7 +104,7 @@ class MediaSyncTest {
     @Test
     fun releasePulseCannotMuteHighVolumeOrUndoAnUpStep() {
         assertFalse(press(0, 100))
-        volume.fromPhone(0)
+        volume.fromSystem(0)
         assertTrue(press(1, 200))
         assertFalse(press(0, 250))
         assertFalse(press(0, 1_399))
@@ -123,13 +123,13 @@ class MediaSyncTest {
     }
 
     @Test
-    fun rapidStepsMoveThePhoneReadbackDeadline() {
+    fun rapidStepsMoveTheSystemReadbackDeadline() {
         press(4, 100)
         press(5, 400)
         assertEquals(300L, volume.remainingDelay(600))
         assertEquals(0L, volume.remainingDelay(900))
-        assertTrue(volume.fromPhone(7))
-        assertFalse(volume.fromPhone(7))
+        assertTrue(volume.fromSystem(7))
+        assertFalse(volume.fromSystem(7))
         assertEquals(7, volume.level)
     }
 
