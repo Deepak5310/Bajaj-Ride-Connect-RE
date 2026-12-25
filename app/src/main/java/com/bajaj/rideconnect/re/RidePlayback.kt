@@ -32,15 +32,3 @@ internal class RidePlayback<T : Any>(
         return true
     }
 }
-
-/** Use the remembered app only to choose between idle sessions. */
-internal inline fun <T : Any> List<T>.choosePlayer(
-    playing: (T) -> Boolean,
-    current: (T) -> Boolean,
-    remembered: (T) -> Boolean
-): T {
-    firstOrNull(playing)?.let { return it }
-    val existing = firstOrNull(current)
-    if (existing != null && remembered(existing)) return existing
-    return firstOrNull(remembered) ?: existing ?: first()
-}

@@ -72,17 +72,4 @@ class RidePlaybackTest {
         ride.update(true, false)
         assertEquals(List(3) { "pause music" }, commands)
     }
-
-    @Test
-    fun livePlayerWinsAndRememberedAppBeatsUnrelatedIdleSessions() {
-        val sessions = listOf("other", "last", "live")
-        fun select(active: String?, selected: String?, saved: String?) = sessions.choosePlayer(
-            { it == active }, { it == selected }, { it == saved }
-        )
-        assertEquals("live", select("live", "other", "last"))
-        assertEquals("last", select(null, null, "last"))
-        assertEquals("last", select(null, "other", "last"))
-        assertEquals("live", select(null, "live", null))
-        assertEquals("other", select(null, null, "gone"))
-    }
 }

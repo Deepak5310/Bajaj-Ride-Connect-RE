@@ -184,11 +184,9 @@ class MediaStateListener internal constructor(context: Context, private val sett
                 return
             }
 
-            val chosen = controllers.choosePlayer(
-                playing = { it.playbackState?.state == PlaybackState.STATE_PLAYING },
-                current = { it.sessionToken == activeController?.sessionToken },
-                remembered = { it.packageName == settings.lastPlayer }
-            )
+            val chosen = controllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+                ?: controllers.firstOrNull { it.sessionToken == activeController?.sessionToken }
+                ?: controllers.first()
             if (activeController?.sessionToken != chosen.sessionToken) {
                 detachController()
                 chosen.registerCallback(controllerCallback, handler)
@@ -283,10 +281,9 @@ class MediaStateListener internal constructor(context: Context, private val sett
     }
 
     private fun updatePlayback(state: PlaybackState?) {
-        val controller = activeController ?: return
+        if (activeController == null) return
         val info = _mediaTrackInfo.value
         val playing = state?.state == PlaybackState.STATE_PLAYING
-        if (playing) settings.rememberPlayer(controller.packageName)
         if (playing != info.isPlaying) _mediaTrackInfo.value = info.copy(isPlaying = playing)
         positionSeconds = clampedSeconds(calculateCurrentPositionMs(state))
         val playback = when {
@@ -351,7 +348,6 @@ class MediaStateListener internal constructor(context: Context, private val sett
     internal fun changeRideOption(option: RideOption, enabled: Boolean) {
         settings[option] = enabled
         if (option == RideOption.RESUME && !enabled) ridePlayback.cancelResume()
-        if (option == RideOption.REMEMBER_PLAYER) refreshMediaSessions()
     }
 
     fun togglePlayPause() {

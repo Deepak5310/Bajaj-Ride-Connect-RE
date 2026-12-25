@@ -117,9 +117,6 @@ Tap the gear in the dock to open **Ride settings**.
   or restarting the service cancels the pending resume.
 - **Link vibration** defaults to on. One short pulse signals connection and
   two signal a lost link.
-- **Last player** defaults to on. If all available sessions are idle, the dock
-  prefers the last app that played. It saves the app's package name locally
-  and clears it when disabled. A playing session always takes priority.
 
 Notification access lets My Pulsar follow Android media sessions. The app uses
 media metadata for the HUD and the cluster.
@@ -225,7 +222,7 @@ Run the same checks as CI with the Gradle wrapper. On Windows use `./gradlew.bat
 
 - `GattSessionTest` drives the production connection sequence with fake GATT callbacks. It simulates missing and out-of-order callbacks, failed subscriptions, malformed baseline reads, write failures and late completions. A separate loop simulates eight hours of 120 ms polling with 240,000 reads and 2,400 interleaved writes.
 - `ControlCaptureTest` replays seven NS400Z frames recorded on the Mi A3 and checks both Pause edges and the Next-to-Previous interval. The fixture contains only relative timestamps and control bytes.
-- `RidePlaybackTest` checks immediate pause, duplicate link events, optional resume, cancellation and player selection.
+- `RidePlaybackTest` checks immediate pause, duplicate link events, optional resume and cancellation.
 - `PulsarProtocolTest` checks frame layout, UTF-8 truncation, counter baselines and volume resynchronization.
 - `BatteryReadingTest` checks missing and invalid battery readings. `ReconnectDelayTest` checks the retry cap and manual reset.
 - `MediaSyncTest` checks duplicate media suppression, timed volume changes, release pulses and invalid playback timestamps. LCD time fields saturate at 65,535 seconds.
