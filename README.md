@@ -17,10 +17,10 @@ A lightweight, distraction-free native Android companion app and floating Cockpi
 |---|:---:|:---:|
 | **APK Footprint** | ~75 MB+ (React Native / Bloatware) | **~1.8 MB** (Pure Native Kotlin + Compose) |
 | **Privacy & Telemetry** | Background analytics, Firebase, Zersys | **100% Offline** — Zero analytics, zero permissions bloat |
-| **Battery Consumption** | Heavy (Continuous GPS & Wi-Fi pollers) | Balanced retry scans and linked-only phone telemetry |
+| **Battery Consumption** | Heavy (Continuous GPS & Wi-Fi pollers) | Low-power scans at the retry cap and linked-only phone telemetry |
 | **Navigation Mode** | Proprietary Mappls locked inside app | **Live Google Maps** + 30% Dynamic Floating Dock HUD |
 | **Switchgear Response** | Prone to lag and missed button triggers | **Instant response** (Tested on physical bike) |
-| **Volume Control** | Coarse steps, feedback loop stutters | **Smooth down to full mute (0)** + real-time sync |
+| **Volume Control** | Coarse steps, feedback loop stutters | Absolute volume sync with release-pulse filtering on the NS400Z |
 | **LCD Track Timer** | Elapsed playback timer frequently freezes | **Continuous 1-second progress ticker** |
 | **Connection Recovery** | Requires manual app foregrounding | **Automatic retry** with a 3.5 to 60 second backoff |
 
@@ -96,6 +96,12 @@ or the anchor to restore auto-collapse. Tap the pill in landscape to reopen the 
 Drag it vertically along the edge. Its relative position, pin setting and collapsed
 state survive restarts. Portrait temporarily forces the pill.
 
+The equalizer animates briefly and then settles. While music plays, the one-second
+clock runs only when the timeline is visible or the cluster is connected. Opening
+the dock refreshes the elapsed time from the player. The cluster still receives
+progress while the pill is collapsed. Repeated identical media frames within
+one second share a single write.
+
 The pill briefly shows music volume on a ten-step scale, track changes, changes in
 bike connectivity and a low battery warning at 15% while unplugged. A lost bike
 link starts a 30-second grace period for the player that was playing at disconnect.
@@ -128,7 +134,10 @@ Service UUID: 0010676e-6972-6565-6e69-676e4543544f
 A baseline read primes each connection. A readable, notifying control channel uses
 the CCCD. On the tested PULSAR6741 the negotiated MTU was 146, the control value
 was 26 bytes and the channel was read-only. For this profile the app checks for
-changes every 120 ms while the GATT queue is free. Identical reads are ignored.
+changes every 120 ms while the GATT queue is free. A busy link retains a single
+pending read. Overdue reads alternate with queued writes, and identical samples
+are ignored. At the 60-second reconnect backoff cap, scans use low power until
+a successful connection or a manual retry resets the backoff.
 The initial simultaneous skip counter changes with the firmware initialization
 pattern are ignored too.
 
@@ -198,11 +207,13 @@ Run the same checks as CI with the Gradle wrapper. On Windows use `./gradlew.bat
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-- `GattSessionTest` drives the production connection sequence with fake GATT callbacks. It simulates missing and out-of-order callbacks, failed subscriptions, malformed baseline reads, write failures and late completions.
+- `GattSessionTest` drives the production connection sequence with fake GATT callbacks. It simulates missing and out-of-order callbacks, failed subscriptions, malformed baseline reads, write failures and late completions. A separate loop simulates eight hours of 120 ms polling with 240,000 reads and 2,400 interleaved writes.
+- `ControlCaptureTest` replays seven NS400Z frames recorded on the Mi A3 and checks both Pause edges and the Next-to-Previous interval. The fixture contains only relative timestamps and control bytes.
 - `DisconnectPauseTest` checks the grace period, rescans, reconnects and changes of player.
 - `PulsarProtocolTest` checks frame layout, UTF-8 truncation, counter baselines and volume resynchronization.
 - `BatteryReadingTest` checks missing and invalid battery readings. `ReconnectDelayTest` checks the retry cap and manual reset.
-- `MediaSyncTest` simulates timed volume changes, release pulses and invalid playback timestamps. LCD time fields saturate at 65,535 seconds.
+- `MediaSyncTest` checks duplicate media suppression, timed volume changes, release pulses and invalid playback timestamps. LCD time fields saturate at 65,535 seconds.
+- With the bike disconnected, play a song and collapse the dock. After the equalizer and any scrolling text settle, compare two `adb shell dumpsys gfxinfo com.bajaj.rideconnect.re` samples five seconds apart. The frame count should stay steady until a visible change. Reopen the dock and check that the timeline catches up immediately.
 - On a phone, toggle Bluetooth off and on with no bike nearby. The HUD should stay unlinked and allow another connection attempt.
 - Play a track for at least five seconds and tap Previous once. Check the player handles one command. Some players restart the current track. Revoke notification access and check the HUD clears the track. Grant it again and verify the current track returns.
 

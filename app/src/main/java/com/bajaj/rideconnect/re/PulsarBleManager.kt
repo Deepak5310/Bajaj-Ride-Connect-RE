@@ -59,14 +59,8 @@ class PulsarBleManager(context: Context) {
 
     internal val monitor = controlMonitorFactory(this.context)
     private var session: GattSession? = null
-    private val pollControls = object : Runnable {
-        override fun run() {
-            val link = session ?: return
-            if (!link.ready || !link.polling) return
-            link.poll()
-            if (session === link) mainHandler.postDelayed(this, 120L)
-        }
-    }
+    private var controlChannel: BluetoothGattCharacteristic? = null
+    private val pollControls = Runnable { session?.poll() }
     private val operationTimeout = Runnable { session?.timeout() }
     private var scanBeforeDirectRetry = false
 
@@ -297,10 +291,10 @@ class PulsarBleManager(context: Context) {
         try {
             _connectionState.value = BleConnectionState(LinkPhase.SCANNING)
             Log.i(TAG, "Starting BLE scan for NS400Z peripheral...")
-            val mode = if (retry.isBackingOff) {
-                ScanSettings.SCAN_MODE_BALANCED
-            } else {
-                ScanSettings.SCAN_MODE_LOW_LATENCY
+            val mode = when {
+                retry.atLimit -> ScanSettings.SCAN_MODE_LOW_POWER
+                retry.isBackingOff -> ScanSettings.SCAN_MODE_BALANCED
+                else -> ScanSettings.SCAN_MODE_LOW_LATENCY
             }
             val scanSettings = ScanSettings.Builder().setScanMode(mode).build()
             scanner.startScan(emptyList<ScanFilter>(), scanSettings, scanCallback)
@@ -380,6 +374,7 @@ class PulsarBleManager(context: Context) {
                 _connectionState.value = _connectionState.value.copy(phase = LinkPhase.LINKED)
             },
             onFailure = ::recover,
+            onPollStarted = { mainHandler.postDelayed(pollControls, CONTROL_INTERVAL_MS) },
             monitor = monitor,
             onAck = { onControlAck?.invoke() }
         )
@@ -397,16 +392,14 @@ class PulsarBleManager(context: Context) {
                 Step.MTU -> gatt?.requestMtu(247) == true
                 Step.DISCOVER -> gatt?.discoverServices() == true
                 Step.SUBSCRIBE -> {
-                    val controls = gatt?.getService(SERVICE_UUID)
-                        ?.getCharacteristic(CHAR_CONTROLS_UUID) ?: return false
+                    val controls = controlChannel ?: return false
                     val cccd = controls.getDescriptor(CCCD_UUID) ?: return false
-                    gatt.setCharacteristicNotification(controls, true) &&
+                    gatt != null && gatt.setCharacteristicNotification(controls, true) &&
                         enableCccdNotification(gatt, cccd)
                 }
                 Step.BASELINE -> {
-                    val controls = gatt?.getService(SERVICE_UUID)
-                        ?.getCharacteristic(CHAR_CONTROLS_UUID) ?: return false
-                    gatt.readCharacteristic(controls)
+                    val controls = controlChannel ?: return false
+                    gatt?.readCharacteristic(controls) == true
                 }
             }
         } catch (e: SecurityException) {
@@ -445,6 +438,7 @@ class PulsarBleManager(context: Context) {
         mainHandler.removeCallbacks(pollControls)
         mainHandler.removeCallbacks(operationTimeout)
         session = null
+        controlChannel = null
         val gatt = bluetoothGatt
         bluetoothGatt = null
         _connectionState.value = BleConnectionState()
@@ -486,13 +480,8 @@ class PulsarBleManager(context: Context) {
         )
     }
 
-    fun sendMedia(
-        title: String?, artist: String?, album: String?, posSec: Int, durSec: Int, state: Int
-    ) {
-        val link = session?.takeIf { it.ready } ?: return
-        link.enqueue(
-            CHAR_MEDIA_UUID, PulsarProtocol.buildMediaFrame(title, artist, album, posSec, durSec, state)
-        )
+    internal fun sendMedia(frame: ByteArray) {
+        session?.enqueue(CHAR_MEDIA_UUID, frame)
     }
 
     @Suppress("DEPRECATION")
@@ -573,6 +562,7 @@ class PulsarBleManager(context: Context) {
                 service?.getCharacteristic(CHAR_TELEMETRY_UUID) != null &&
                 service.getCharacteristic(CHAR_MEDIA_UUID) != null
             Log.i(TAG, "OTC profile valid=$valid controlFlags=$flags")
+            if (valid) controlChannel = controls
             link.discovered(valid, poll = !notify)
         }
 
@@ -653,13 +643,16 @@ class PulsarBleManager(context: Context) {
         }
         disconnect()
         mainHandler.removeCallbacksAndMessages(null)
+        handlebarListener = null
+        onControlAck = null
     }
 
     companion object {
         private const val TAG = "PulsarBleManager"
         private const val PREFS_NAME = "pulsar_ble_prefs"
         private const val KEY_LAST_MAC = "last_cluster_mac"
-        private const val SCAN_TIMEOUT_MS = 20000L
+        private const val SCAN_TIMEOUT_MS = 20_000L
+        private const val CONTROL_INTERVAL_MS = 120L
 
         private val SERVICE_UUID: UUID = UUID.fromString(PulsarProtocol.SERVICE_UUID)
         private val CHAR_TELEMETRY_UUID: UUID = UUID.fromString(PulsarProtocol.CHAR_TELEMETRY_UUID)

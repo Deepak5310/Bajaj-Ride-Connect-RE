@@ -17,12 +17,14 @@ class GattSessionTest {
     private val failures = mutableListOf<String>()
     private var timeout: Long? = null
     private var connections = 0
+    private var scheduledPolls = 0
     private var reject: Step? = null
     private var acceptWrites = true
     private val baseline = ByteArray(20).apply { this[8] = 12 }
 
     private fun newLink(monitor: ControlMonitor? = null, onAck: () -> Unit = {}): GattSession = GattSession(
         onAck = onAck,
+        onPollStarted = { scheduledPolls++ },
         monitor = monitor,
         start = {
             steps.add(it)
@@ -68,7 +70,7 @@ class GattSessionTest {
         link.poll()
         assertEquals(2, steps.count { it == Step.BASELINE })
         link.written(telemetry, true)
-        link.poll()
+        assertEquals(2, scheduledPolls)
         val input = baseline.copyOf().apply { this[8]++ }
         val event = requireNotNull(link.polled(input, true))
         assertTrue(event.musicNext)
@@ -76,6 +78,53 @@ class GattSessionTest {
         link.poll()
         assertNull(link.polled(input, true))
         assertNull(timeout)
+    }
+
+    @Test
+    fun pollingDefersOneReadDuringBusyWritesAndAlternatesUnderLoad() {
+        val link = pollingLink()
+        link.enqueue(media, byteArrayOf(1))
+        link.enqueue(telemetry, byteArrayOf(2))
+        repeat(4) { link.poll() }
+        assertEquals(0, scheduledPolls)
+        link.written(media, true)
+        assertEquals(1, scheduledPolls)
+        assertEquals(1, writes.size)
+        link.poll()
+        link.polled(baseline, true)
+        assertEquals(telemetry, writes.last().first)
+        assertEquals(1, scheduledPolls)
+        link.written(telemetry, true)
+        assertEquals(2, scheduledPolls)
+        link.polled(baseline, true)
+        assertNull(timeout)
+        link.poll()
+        link.timeout()
+        link.poll()
+        assertEquals(3, scheduledPolls)
+        readyLink().poll()
+        assertEquals(3, scheduledPolls)
+    }
+
+    @Test
+    fun eightHoursOfReadOnlyControlsAndTelemetryPreserveEveryObservedEdge() {
+        val link = pollingLink()
+        val input = baseline.copyOf()
+        var commands = 0
+        repeat(8 * 60 * 60 * 1000 / 120) { tick ->
+            link.poll()
+            if (tick % 100 == 0) {
+                link.enqueue(telemetry, byteArrayOf(1))
+                input[8]++
+            }
+            if (link.polled(input, true)?.musicNext == true) commands++
+            if (tick % 100 == 0) link.written(telemetry, true)
+            assertNull(timeout)
+        }
+        assertEquals(240_000, scheduledPolls)
+        assertEquals(2_400, commands)
+        assertEquals(2_400, writes.size)
+        assertTrue(failures.isEmpty())
     }
 
     @Test

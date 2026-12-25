@@ -10,6 +10,7 @@ internal class GattSession(
     private val onReady: () -> Unit,
     private val onFailure: (String) -> Unit,
     private val monitor: ControlMonitor? = null,
+    private val onPollStarted: () -> Unit = {},
     private val onAck: () -> Unit = {}
 ) {
     enum class Step { CONNECT, MTU, DISCOVER, SUBSCRIBE, BASELINE }
@@ -20,6 +21,7 @@ internal class GattSession(
     var polling = false
         private set
     private var reading = false
+    private var pollDue = false
     private var closed = false
     private val pending = linkedMapOf<UUID, ByteArray>()
 
@@ -77,10 +79,16 @@ internal class GattSession(
 
     // Read-only clusters share the same single outstanding GATT operation with writes.
     fun poll() {
-        if (!ready || !polling || reading || active != null) return
+        if (!ready || !polling) return
+        if (reading || active != null) {
+            pollDue = true
+            return
+        }
+        pollDue = false
         reading = true
         setTimeout(1_500L)
-        if (!start(Step.BASELINE)) fail("Could not read controls")
+        if (!start(Step.BASELINE)) return fail("Could not read controls")
+        onPollStarted()
     }
 
     fun polled(data: ByteArray?, success: Boolean): PulsarProtocol.HandlebarEvent? {
@@ -91,7 +99,8 @@ internal class GattSession(
             fail("Failed control read")
             return null
         }
-        drain()
+        // Alternate under load so neither telemetry nor a due control read can starve.
+        if (pollDue && pending.isEmpty()) poll() else drain()
         return notification(data)
     }
 
@@ -129,7 +138,7 @@ internal class GattSession(
         if (success) {
             setTimeout(null)
             active = null
-            drain()
+            if (pollDue) poll() else drain()
         } else if (task.retry) {
             fail("Write failed twice for $uuid")
         } else {

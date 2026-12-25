@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,8 +88,6 @@ data class MediaTrackInfo(
     val title: String = "",
     val artist: String = "",
     val isPlaying: Boolean = false,
-    val progress: Float = 0f,
-    val currentPosition: String = "0:00",
     val totalDuration: String = "0:00",
     val durationSec: Int = 0,
     val source: String = "",
@@ -103,6 +102,8 @@ internal fun CockpitHud(
     hud: HudState = remember { HudState() },
     monitor: ControlMonitor? = null,
     mediaInfo: MediaTrackInfo = MediaTrackInfo(),
+    positionSeconds: () -> Int = { 0 },
+    onTimelineVisible: (Boolean) -> Unit = {},
     onExpandedChanged: (Boolean) -> Unit = {},
     onPillDrag: (Float) -> Unit = {},
     onPillDragEnd: () -> Unit = {},
@@ -189,8 +190,12 @@ internal fun CockpitHud(
                     if (diagnostics && monitor != null) {
                         monitor.Panel()
                     } else {
+                        DisposableEffect(onTimelineVisible) {
+                            onTimelineVisible(true)
+                            onDispose { onTimelineVisible(false) }
+                        }
                         MediaPlayer(
-                            mediaInfo, onPlayPauseToggle, onSkipPrevious, onSkipNext, onSeek,
+                            mediaInfo, positionSeconds, onPlayPauseToggle, onSkipPrevious, onSkipNext, onSeek,
                             onRequestNotificationPermission
                         )
                     }
@@ -455,8 +460,9 @@ private fun CockpitHudLandscapePreview() {
             connection = BleConnectionState(LinkPhase.LINKED, "PULSAR6741"),
             mediaInfo = MediaTrackInfo(
                 title = "Night drive", artist = "City radio", isPlaying = true,
-                progress = 0.45f, currentPosition = "1:30", totalDuration = "3:20", durationSec = 200
-            )
+                totalDuration = "3:20", durationSec = 200
+            ),
+            positionSeconds = { 90 }
         )
     }
 }

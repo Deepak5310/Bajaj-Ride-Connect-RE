@@ -2,6 +2,24 @@ package com.bajaj.rideconnect.re
 
 import kotlin.math.roundToInt
 
+/** One instance per link. Metadata callbacks can repeat the same frame between progress ticks. */
+internal class ClusterMedia(
+    private val enqueue: (ByteArray) -> Unit,
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L }
+) {
+    private var lastFrame: ByteArray? = null
+    private var lastSentMs = 0L
+
+    fun send(title: String, artist: String, album: String, position: Int, duration: Int, state: Int) {
+        val frame = PulsarProtocol.buildMediaFrame(title, artist, album, position, duration, state)
+        val now = nowMs()
+        if (now - lastSentMs < 1_000L && frame.contentEquals(lastFrame)) return
+        lastFrame = frame
+        lastSentMs = now
+        enqueue(frame)
+    }
+}
+
 internal class VolumeScale(private val min: Int, private val max: Int) {
     fun tenths(step: Int): Int {
         if (max <= min) return 0

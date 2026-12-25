@@ -1,9 +1,8 @@
 package com.bajaj.rideconnect.re.ui.cockpit
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.repeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -32,6 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +72,7 @@ import kotlin.math.roundToInt
 @Composable
 internal fun MediaPlayer(
     track: MediaTrackInfo,
+    positionSeconds: () -> Int,
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -96,7 +97,7 @@ internal fun MediaPlayer(
         if (track.hasPermission) {
             Column(content, verticalArrangement = Arrangement.SpaceBetween) {
                 TrackDetails(track, artSize = if (compact) 48.dp else 56.dp)
-                Timeline(track, onSeek)
+                Timeline(track, positionSeconds, onSeek)
                 TransportControls(track.isPlaying, onPlayPause, onPrevious, onNext)
             }
         } else {
@@ -189,11 +190,13 @@ private fun TrackDetails(track: MediaTrackInfo, artSize: Dp) {
 @Composable
 internal fun PlaybackBars() {
     val color = MaterialTheme.colorScheme.primary
-    val animation = rememberInfiniteTransition(label = "Playback")
-    val beat by animation.animateFloat(
-        0f, 1f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "Equalizer"
-    )
+    // Keep the playback cue, then let the overlay stop drawing while the map is in use.
+    val animation = remember { Animatable(0f) }
+    LaunchedEffect(animation) {
+        animation.animateTo(1f, repeatable(5, tween(520), RepeatMode.Reverse))
+    }
     Canvas(Modifier.size(13.dp, 11.dp)) {
+        val beat = animation.value
         fun bar(index: Int, height: Float) {
             val x = (index + 0.5f) * size.width / 4f
             val half = height * size.height * 0.4f
@@ -240,13 +243,18 @@ private fun TransportControls(playing: Boolean, onPlayPause: () -> Unit, onPrevi
 }
 
 @Composable
-private fun Timeline(track: MediaTrackInfo, onSeek: (Float) -> Unit) {
+private fun Timeline(track: MediaTrackInfo, positionSeconds: () -> Int, onSeek: (Float) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val canSeek = track.durationSec > 0
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
-    val position = if (isDragging) dragProgress else track.progress.coerceIn(0f, 1f)
-    val elapsed = if (isDragging) formatSeconds((position * track.durationSec).roundToInt()) else track.currentPosition
+    // Read the one-second clock only here. The dock, artwork and pill depend on metadata.
+    val seconds = if (isDragging) (dragProgress * track.durationSec).roundToInt() else positionSeconds()
+    val position = when {
+        isDragging -> dragProgress
+        canSeek -> (seconds.toFloat() / track.durationSec).coerceIn(0f, 1f)
+        else -> 0f
+    }
     val label = stringResource(R.string.media_seek)
     val seek = if (canSeek) {
         Modifier.semantics {
@@ -304,7 +312,7 @@ private fun Timeline(track: MediaTrackInfo, onSeek: (Float) -> Unit) {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
-                elapsed, style = MaterialTheme.typography.labelMedium,
+                formatSeconds(seconds), style = MaterialTheme.typography.labelMedium,
                 color = if (isDragging) colors.primary else colors.onSurface
             )
             Text(track.totalDuration, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)

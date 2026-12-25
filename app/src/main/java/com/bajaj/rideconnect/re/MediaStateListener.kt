@@ -15,16 +15,13 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import com.bajaj.rideconnect.re.ui.cockpit.MediaTrackInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-
-fun interface BleMediaSender {
-    fun sendMedia(
-        title: String, artist: String, album: String, posSec: Int, durSec: Int, state: Int
-    )
-}
 
 class MediaStateListener(context: Context) {
 
@@ -48,7 +45,10 @@ class MediaStateListener(context: Context) {
 
     private val _mediaTrackInfo = MutableStateFlow(MediaTrackInfo(hasPermission = false))
     val mediaTrackInfo: StateFlow<MediaTrackInfo> = _mediaTrackInfo.asStateFlow()
-    var bleMediaSender: BleMediaSender? = null
+    var positionSeconds by mutableIntStateOf(0)
+        private set
+    private var timelineVisible = false
+    private var cluster: ClusterMedia? = null
     var onVolumeSync: ((level: Int, changed: Boolean) -> Unit)? = null
     private val volume = VolumeSync(getCurrentVolumeTenths())
     private val volumeRecheck = Runnable { onSystemVolumeChanged() }
@@ -66,7 +66,7 @@ class MediaStateListener(context: Context) {
         }
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
-            syncMetadata()
+            updatePlayback(state)
         }
 
         override fun onSessionDestroyed() {
@@ -74,15 +74,27 @@ class MediaStateListener(context: Context) {
         }
     }
 
-    private val progressTicker = object : Runnable {
-        override fun run() {
-            val controller = activeController
-            val isPlaying = _mediaTrackInfo.value.isPlaying
-            if (controller != null && isPlaying) {
-                updateProgressOnly(controller)
-                handler.postDelayed(this, 1000L)
-            }
+    private val progressTicker = Runnable {
+        val controller = activeController ?: return@Runnable
+        updatePlayback(controller.playbackState)
+    }
+
+    private fun scheduleProgress() {
+        val needed = _mediaTrackInfo.value.isPlaying && (timelineVisible || cluster != null)
+        if (!needed) {
+            handler.removeCallbacks(progressTicker)
+        } else if (!handler.hasCallbacks(progressTicker)) {
+            handler.postDelayed(progressTicker, 1_000L)
         }
+    }
+
+    internal fun setTimelineVisible(visible: Boolean) {
+        if (timelineVisible == visible || destroyed) return
+        timelineVisible = visible
+        if (visible) {
+            positionSeconds = clampedSeconds(calculateCurrentPositionMs(activeController?.playbackState))
+        }
+        scheduleProgress()
     }
 
     private val settingsObserver = object : ContentObserver(handler) {
@@ -116,8 +128,9 @@ class MediaStateListener(context: Context) {
     private fun clearController(hasPermission: Boolean) {
         val hadController = activeController != null
         detachController()
-        if (hadController) bleMediaSender?.sendMedia("", "", "", 0, 0, 0)
+        if (hadController) cluster?.send("", "", "", 0, 0, 0)
         totalDurationSec = 0
+        positionSeconds = 0
         currentAlbum = ""
         _mediaTrackInfo.value = MediaTrackInfo(hasPermission = hasPermission)
     }
@@ -136,6 +149,7 @@ class MediaStateListener(context: Context) {
     }
 
     fun refreshMediaSessions() {
+        if (destroyed) return
         handler.removeCallbacks(refresh)
         handler.post(refresh)
     }
@@ -164,9 +178,9 @@ class MediaStateListener(context: Context) {
             var playing: MediaController? = null
             var existing: MediaController? = null
             for (c in controllers) {
-                val state = c.playbackState?.state ?: PlaybackState.STATE_NONE
-                if (playing == null && state == PlaybackState.STATE_PLAYING) {
+                if (c.playbackState?.state == PlaybackState.STATE_PLAYING) {
                     playing = c
+                    break
                 }
                 if (existing == null && activeController?.sessionToken == c.sessionToken) {
                     existing = c
@@ -200,14 +214,9 @@ class MediaStateListener(context: Context) {
         )
     }
 
-    private class Progress(val seconds: Int, val fraction: Float)
-
-    private fun calculateClampedProgress(positionMs: Long): Progress {
-        val currentPosSec = (positionMs / 1000L).toInt().coerceAtLeast(0)
-        val clampedPosSec =
-            if (totalDurationSec > 0) currentPosSec.coerceAtMost(totalDurationSec) else currentPosSec
-        val fraction = if (totalDurationSec > 0) clampedPosSec.toFloat() / totalDurationSec else 0f
-        return Progress(clampedPosSec, fraction)
+    private fun clampedSeconds(positionMs: Long): Int {
+        val limit = if (totalDurationSec > 0) totalDurationSec else Int.MAX_VALUE
+        return (positionMs / 1_000L).coerceIn(0L, limit.toLong()).toInt()
     }
 
     private fun syncMetadata() {
@@ -252,16 +261,12 @@ class MediaStateListener(context: Context) {
         totalDurationSec = if (durMs > 0L) (durMs / 1000L).toInt() else 0
 
         val isPlaying = pbState?.state == PlaybackState.STATE_PLAYING
-        val currentMs = calculateCurrentPositionMs(pbState)
-        val progress = calculateClampedProgress(currentMs)
         val sourceLabel = formatSourceLabel(context, controller.packageName)
 
         _mediaTrackInfo.value = MediaTrackInfo(
             title = title,
             artist = artist,
             isPlaying = isPlaying,
-            progress = progress.fraction,
-            currentPosition = formatSeconds(progress.seconds),
             totalDuration = if (totalDurationSec > 0) formatSeconds(totalDurationSec) else context.getString(
                 R.string.media_time_unknown
             ),
@@ -271,39 +276,22 @@ class MediaStateListener(context: Context) {
             hasPermission = true
         )
 
-        val pbStateInt = when {
-            isPlaying -> 2
-            pbState?.state == PlaybackState.STATE_PAUSED -> 1
+        updatePlayback(pbState)
+    }
+
+    private fun updatePlayback(state: PlaybackState?) {
+        if (activeController == null) return
+        val info = _mediaTrackInfo.value
+        val playing = state?.state == PlaybackState.STATE_PLAYING
+        if (playing != info.isPlaying) _mediaTrackInfo.value = info.copy(isPlaying = playing)
+        positionSeconds = clampedSeconds(calculateCurrentPositionMs(state))
+        val playback = when {
+            playing -> 2
+            state?.state == PlaybackState.STATE_PAUSED -> 1
             else -> 0
         }
-        bleMediaSender?.sendMedia(
-            title, artist, currentAlbum, progress.seconds, totalDurationSec, pbStateInt
-        )
-
-        handler.removeCallbacks(progressTicker)
-        if (isPlaying) {
-            handler.postDelayed(progressTicker, 1000L)
-        }
-    }
-
-    private fun publishProgress(progress: Progress) {
-        _mediaTrackInfo.value = _mediaTrackInfo.value.copy(
-            progress = progress.fraction, currentPosition = formatSeconds(progress.seconds)
-        )
-    }
-
-    private fun updateProgressOnly(controller: MediaController) {
-        val pbState = controller.playbackState ?: return
-        if (pbState.state != PlaybackState.STATE_PLAYING) return
-
-        val currentMs = calculateCurrentPositionMs(pbState)
-        val progress = calculateClampedProgress(currentMs)
-
-        val currentInfo = _mediaTrackInfo.value
-        publishProgress(progress)
-        bleMediaSender?.sendMedia(
-            currentInfo.title, currentInfo.artist, currentAlbum, progress.seconds, totalDurationSec, 2
-        )
+        cluster?.send(info.title, info.artist, currentAlbum, positionSeconds, totalDurationSec, playback)
+        scheduleProgress()
     }
 
     private fun scheduleMetadataRefresh() {
@@ -389,7 +377,7 @@ class MediaStateListener(context: Context) {
         if (controller != null) {
             try {
                 controller.transportControls.seekTo(positionMs)
-                publishProgress(calculateClampedProgress(positionMs))
+                positionSeconds = clampedSeconds(positionMs)
             } catch (e: Exception) {
                 Log.w(TAG, "TransportControls seekTo failed: ${e.message}")
             }
@@ -418,9 +406,14 @@ class MediaStateListener(context: Context) {
         scheduleMetadataRefresh()
     }
 
-    fun onClusterConnected() {
+    internal fun setCluster(sender: ClusterMedia?) {
+        cluster = sender
         skips.reset()
-        onSystemVolumeChanged()
+        if (sender != null) {
+            onSystemVolumeChanged()
+            refreshMediaSessions()
+        }
+        scheduleProgress()
     }
 
     fun handleHandlebarEvent(ev: PulsarProtocol.HandlebarEvent) {
@@ -482,7 +475,7 @@ class MediaStateListener(context: Context) {
         destroyed = true
         PulsarNotificationService.setSessionUpdateListener(null)
         handler.removeCallbacksAndMessages(null)
-        bleMediaSender = null
+        cluster = null
         onVolumeSync = null
         releaseSessions()
         try {

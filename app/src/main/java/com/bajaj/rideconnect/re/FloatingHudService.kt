@@ -99,16 +99,11 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             }
         }
 
-        mediaStateListener.bleMediaSender =
-            BleMediaSender { title, artist, album, pos, dur, state ->
-                bleManager.sendMedia(title, artist, album, pos, dur, state)
-            }
-
         mediaStateListener.onVolumeSync = { level, changed ->
             bleManager.syncVolume(level)
             if (changed) {
                 hud.notice = PillNotice.Volume(level)
-                phoneStateMonitor.dispatchTelemetry(level)
+                phoneStateMonitor.triggerImmediateUpdate()
             }
         }
 
@@ -118,10 +113,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 val linked = state.isConnected
                 if (!disconnectPause.update(linked)) return@collect
                 hud.notice = PillNotice.Link(linked)
-                if (linked) {
-                    mediaStateListener.onClusterConnected()
-                    mediaStateListener.refreshMediaSessions()
-                }
+                mediaStateListener.setCluster(if (linked) ClusterMedia(bleManager::sendMedia) else null)
                 phoneStateMonitor.triggerImmediateUpdate()
             }
         }
@@ -234,6 +226,8 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                         monitor = bleManager.monitor,
                         hud = hud,
                         mediaInfo = mediaInfo,
+                        positionSeconds = { mediaStateListener.positionSeconds },
+                        onTimelineVisible = mediaStateListener::setTimelineVisible,
                         onPillDrag = ::movePill,
                         onPillDragEnd = { hudPrefs.edit { putFloat(PILL_POSITION, pill.fraction) } },
                         onExpandedChanged = { expanded ->

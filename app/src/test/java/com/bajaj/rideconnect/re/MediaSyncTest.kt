@@ -13,6 +13,31 @@ class MediaSyncTest {
     private fun press(value: Int, now: Long) = volume.fromCluster(value, now, levels::add)
 
     @Test
+    fun duplicateMediaUpdatesAreSuppressedWithoutDroppingTicksSeeksOrReconnects() {
+        val frames = mutableListOf<ByteArray>()
+        var now = 0L
+        fun openLink() = ClusterMedia(frames::add) { now }
+        var link = openLink()
+        fun send(position: Int = 10, state: Int = 2, title: String = "Song") {
+            link.send(title, "Artist", "Album", position, 180, state)
+        }
+        send()
+        now = 300L
+        repeat(4) { send() }
+        assertEquals(1, frames.size)
+        now = 1_000L
+        send()
+        send(position = 11)
+        send(position = 0)
+        send(position = 0, state = 1)
+        send(position = 0, state = 1, title = "Other")
+        assertEquals(6, frames.size)
+        link = openLink()
+        send(position = 0, state = 1, title = "Other")
+        assertEquals(7, frames.size)
+    }
+
+    @Test
     fun mediaVolumeRespectsNonZeroMinimumAndCoarseSteps() {
         val scale = VolumeScale(1, 5)
         assertEquals(0, scale.tenths(1))

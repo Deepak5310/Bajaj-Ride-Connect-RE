@@ -23,6 +23,7 @@ class PhoneStateMonitor(
     private val context: Context = context.applicationContext
     private val handler = Handler(Looper.getMainLooper())
 
+    private val audioManager = this.context.getSystemService(AudioManager::class.java)
     private val battery = BatteryReading()
     private var isRunning = false
 
@@ -52,17 +53,16 @@ class PhoneStateMonitor(
 
     private fun isHeadsetConnected(): Boolean {
         try {
-            val am =
-                context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
-            val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            val devices = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) ?: return false
             return devices.any { it.type in HEADSET_TYPES }
         } catch (_: Exception) {
             return false
         }
     }
 
-    fun dispatchTelemetry(volumeLevel: Int = mediaStateListener.activeVolumeLevel) {
-        if (!isRunning || !bleManager.connectionState.value.isConnected) return
+    private val linked: Boolean get() = isRunning && bleManager.connectionState.value.isConnected
+
+    private fun dispatchTelemetry() {
         if (battery.percent == null) {
             val manager = context.getSystemService(BatteryManager::class.java)
             val capacity = manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: return
@@ -70,23 +70,22 @@ class PhoneStateMonitor(
         }
         bleManager.sendTelemetry(
             batteryPercent = battery.percent ?: return,
-            volumeLevel = volumeLevel,
+            volumeLevel = mediaStateListener.activeVolumeLevel,
             isHeadset = isHeadsetConnected()
         )
     }
 
     private val heartbeatRunnable: Runnable = object : Runnable {
         override fun run() {
-            if (isRunning && bleManager.connectionState.value.isConnected) {
-                dispatchTelemetry()
-                handler.postDelayed(this, 4000L)
-            }
+            if (!linked) return
+            handler.postDelayed(this, 4_000L)
+            dispatchTelemetry()
         }
     }
 
     internal fun triggerImmediateUpdate() {
         handler.removeCallbacks(heartbeatRunnable)
-        if (isRunning && bleManager.connectionState.value.isConnected) handler.post(heartbeatRunnable)
+        if (linked) handler.post(heartbeatRunnable)
     }
 
     fun start() {
