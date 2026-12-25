@@ -19,6 +19,28 @@ location access enables scanning. The floating dock needs **Display over other a
 Notification access lets the app follow active media sessions. On Android 13 and
 later the app also requests permission to show the foreground service notification.
 
+### Manual release APK
+
+Open **Actions → Android Release → Run workflow**, select `compose-app` and
+start the run. Download the APK from **Artifacts** on the run summary.
+The [release workflow](../.github/workflows/release.yml) runs the existing unit
+tests and release lint before uploading the optimized APK. It only runs on
+manual dispatch. The debug workflow is separate.
+
+With no signing secrets, the artifact is `app-release-unsigned.apk`. Sign it
+before installing. For an installable `app-release.apk`, add these repository
+secrets under **Settings → Secrets and variables → Actions**.
+
+| Secret | Value |
+| --- | --- |
+| `RELEASE_KEYSTORE_BASE64` | Base64-encoded release keystore |
+| `RELEASE_STORE_PASSWORD` | Keystore password |
+| `RELEASE_KEY_ALIAS` | Signing key alias |
+| `RELEASE_KEY_PASSWORD` | Key password, even if it matches the store password |
+
+Partial configuration or failed signature verification stops the upload.
+Keep the signing key backed up and use the same key for future updates.
+
 ## HUD and playback
 
 - Google Maps handles navigation. If unavailable, the app tries a map intent.
