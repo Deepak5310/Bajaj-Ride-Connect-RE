@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class MediaStateListener(context: Context) {
+class MediaStateListener internal constructor(context: Context, private val settings: RideSettings) {
 
     private val context: Context = context.applicationContext
     private val audioManager = this.context.getSystemService(AudioManager::class.java)
@@ -56,6 +56,13 @@ class MediaStateListener(context: Context) {
 
     val activeVolumeLevel: Int get() = volume.level
 
+    private val ridePlayback = RidePlayback(
+        playing = { activeController?.takeIf { it.playbackState?.state == PlaybackState.STATE_PLAYING } },
+        pause = { controller -> controlRideSession(controller) { pause() } },
+        paused = { activeController?.takeIf { it.playbackState?.state == PlaybackState.STATE_PAUSED } },
+        resume = { controller -> controlRideSession(controller) { play() } }
+    )
+
     private val sessionUpdateListener = PulsarNotificationService.SessionUpdateListener {
         refreshMediaSessions()
     }
@@ -66,6 +73,7 @@ class MediaStateListener(context: Context) {
         }
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
+            if (state?.state != PlaybackState.STATE_PAUSED) ridePlayback.cancelResume()
             updatePlayback(state)
         }
 
@@ -114,6 +122,7 @@ class MediaStateListener(context: Context) {
     }
 
     private fun detachController() {
+        ridePlayback.cancelResume()
         handler.removeCallbacks(metadataRefresh)
         handler.removeCallbacks(progressTicker)
         val controller = activeController ?: return
@@ -175,19 +184,11 @@ class MediaStateListener(context: Context) {
                 return
             }
 
-            var playing: MediaController? = null
-            var existing: MediaController? = null
-            for (c in controllers) {
-                if (c.playbackState?.state == PlaybackState.STATE_PLAYING) {
-                    playing = c
-                    break
-                }
-                if (existing == null && activeController?.sessionToken == c.sessionToken) {
-                    existing = c
-                }
-            }
-
-            val chosen = playing ?: existing ?: controllers.first()
+            val chosen = controllers.choosePlayer(
+                playing = { it.playbackState?.state == PlaybackState.STATE_PLAYING },
+                current = { it.sessionToken == activeController?.sessionToken },
+                remembered = { it.packageName == settings.lastPlayer }
+            )
             if (activeController?.sessionToken != chosen.sessionToken) {
                 detachController()
                 chosen.registerCallback(controllerCallback, handler)
@@ -257,6 +258,8 @@ class MediaStateListener(context: Context) {
             }
         }
 
+        val previous = _mediaTrackInfo.value
+        if (previous.title != title || previous.artist != artist) ridePlayback.cancelResume()
         currentAlbum = album
         totalDurationSec = if (durMs > 0L) (durMs / 1000L).toInt() else 0
 
@@ -280,9 +283,10 @@ class MediaStateListener(context: Context) {
     }
 
     private fun updatePlayback(state: PlaybackState?) {
-        if (activeController == null) return
+        val controller = activeController ?: return
         val info = _mediaTrackInfo.value
         val playing = state?.state == PlaybackState.STATE_PLAYING
+        if (playing) settings.rememberPlayer(controller.packageName)
         if (playing != info.isPlaying) _mediaTrackInfo.value = info.copy(isPlaying = playing)
         positionSeconds = clampedSeconds(calculateCurrentPositionMs(state))
         val playback = when {
@@ -310,6 +314,7 @@ class MediaStateListener(context: Context) {
         globalKeyCode: Int = controllerKeyCode,
         action: MediaController.TransportControls.() -> Unit
     ) {
+        ridePlayback.cancelResume()
         if (controller != null) {
             try {
                 controller.transportControls.action()
@@ -331,18 +336,22 @@ class MediaStateListener(context: Context) {
         sendGlobalMediaKey(globalKeyCode)
     }
 
-    internal fun playingController(): MediaController? = activeController?.takeIf {
-        it.playbackState?.state == PlaybackState.STATE_PLAYING
+    // Automatic actions must never fall back to a global key or wake another player.
+    private fun controlRideSession(
+        controller: MediaController, action: MediaController.TransportControls.() -> Unit
+    ): Boolean = try {
+        controller.transportControls.action()
+        scheduleMetadataRefresh()
+        true
+    } catch (e: RuntimeException) {
+        Log.w(TAG, "Ride playback command failed", e)
+        false
     }
 
-    internal fun pauseAfterDisconnect(controller: MediaController) {
-        // Never fall back to a global toggle that could start another player.
-        try {
-            controller.transportControls.pause()
-            scheduleMetadataRefresh()
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "Could not pause after disconnect", e)
-        }
+    internal fun changeRideOption(option: RideOption, enabled: Boolean) {
+        settings[option] = enabled
+        if (option == RideOption.RESUME && !enabled) ridePlayback.cancelResume()
+        if (option == RideOption.REMEMBER_PLAYER) refreshMediaSessions()
     }
 
     fun togglePlayPause() {
@@ -373,6 +382,7 @@ class MediaStateListener(context: Context) {
     }
 
     private fun seekTo(positionMs: Long) {
+        ridePlayback.cancelResume()
         val controller = resolveActiveController()
         if (controller != null) {
             try {
@@ -406,7 +416,8 @@ class MediaStateListener(context: Context) {
         scheduleMetadataRefresh()
     }
 
-    internal fun setCluster(sender: ClusterMedia?) {
+    internal fun setCluster(sender: ClusterMedia?): Boolean {
+        if (!ridePlayback.update(sender != null, settings[RideOption.RESUME])) return false
         cluster = sender
         skips.reset()
         if (sender != null) {
@@ -414,6 +425,7 @@ class MediaStateListener(context: Context) {
             refreshMediaSessions()
         }
         scheduleProgress()
+        return true
     }
 
     fun handleHandlebarEvent(ev: PulsarProtocol.HandlebarEvent) {

@@ -58,6 +58,14 @@
     <string name="overlay_unavailable">HUD could not open. Check Display over other apps and reopen My Pulsar.</string>
     <string name="location_scan_hint">Allow Location in app settings to scan for new bikes. Paired bikes still work.</string>
     <string name="status_permission">Scan access needed</string>
+    <string name="ride_settings">Ride settings</string>
+    <string name="ride_resume">Auto-resume</string>
+    <string name="ride_resume_hint">On bike reconnect</string>
+    <string name="ride_vibration">Link vibration</string>
+    <string name="ride_vibration_hint">1 on link, 2 on loss</string>
+    <string name="ride_player">Last player</string>
+    <string name="ride_player_hint">Prefer when idle</string>
+    <string name="ride_pause">Instant pause on disconnect</string>
     <string name="controls_title">Handlebar diagnostics</string>
     <string name="show_media">Back to music</string>
     <string name="media_play">Play</string>

@@ -13,6 +13,8 @@ import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.IBinder
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.provider.Settings
 import android.view.Display
 import android.view.Gravity
@@ -63,6 +65,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private val windowManager by lazy { overlayContext.getSystemService(WindowManager::class.java) }
     private var composeView: ComposeView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
+    private val rideSettings by lazy { RideSettings(this) }
     private val hudPrefs by lazy { getSharedPreferences("hud", MODE_PRIVATE) }
     private val pill by lazy { PillPosition(hudPrefs.getFloat(PILL_POSITION, 0.5f)) }
     private val hud by lazy { HudState(hudPrefs) }
@@ -81,14 +84,11 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
         bleManager = PulsarBleManager(this)
         startInForeground()
-        mediaStateListener = MediaStateListener(this)
+        mediaStateListener = MediaStateListener(this, rideSettings)
         isExpanded = !hud.collapsed && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         phoneStateMonitor = PhoneStateMonitor(this, bleManager, mediaStateListener) {
             hud.notice = PillNotice.Battery(it)
         }
-        val disconnectPause = DisconnectPause(
-            lifecycleScope, mediaStateListener::playingController, mediaStateListener::pauseAfterDisconnect
-        )
 
         bleManager.onControlAck = phoneStateMonitor::triggerImmediateUpdate
         bleManager.handlebarListener = { ev ->
@@ -111,15 +111,27 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         lifecycleScope.launch {
             bleManager.connectionState.collect { state ->
                 val linked = state.isConnected
-                if (!disconnectPause.update(linked)) return@collect
+                val sender = if (linked) ClusterMedia(bleManager::sendMedia) else null
+                if (!mediaStateListener.setCluster(sender)) return@collect
                 hud.notice = PillNotice.Link(linked)
-                mediaStateListener.setCluster(if (linked) ClusterMedia(bleManager::sendMedia) else null)
                 phoneStateMonitor.triggerImmediateUpdate()
+                if (rideSettings[RideOption.VIBRATION]) signalLink(linked)
             }
         }
 
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+    }
+
+    private fun signalLink(connected: Boolean) {
+        val vibrator = getSystemService(Vibrator::class.java) ?: return
+        if (!vibrator.hasVibrator()) return
+        val effect = if (connected) {
+            VibrationEffect.createOneShot(35, VibrationEffect.DEFAULT_AMPLITUDE)
+        } else {
+            VibrationEffect.createWaveform(longArrayOf(0, 35, 90, 35), -1)
+        }
+        vibrator.vibrate(effect)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -224,6 +236,8 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     CockpitHud(
                         connection = bleState,
                         monitor = bleManager.monitor,
+                        optionEnabled = rideSettings::get,
+                        onRideOptionChange = mediaStateListener::changeRideOption,
                         hud = hud,
                         mediaInfo = mediaInfo,
                         positionSeconds = { mediaStateListener.positionSeconds },

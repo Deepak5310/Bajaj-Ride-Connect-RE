@@ -65,9 +65,11 @@ import com.bajaj.rideconnect.re.ControlMonitor
 import com.bajaj.rideconnect.re.LinkPhase
 import com.bajaj.rideconnect.re.PillPosition
 import com.bajaj.rideconnect.re.R
+import com.bajaj.rideconnect.re.RideOption
 import com.bajaj.rideconnect.re.ui.theme.MyPulsarTheme
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Anchor
+import compose.icons.feathericons.ArrowLeft
 import compose.icons.feathericons.Battery
 import compose.icons.feathericons.Bluetooth
 import compose.icons.feathericons.Clock
@@ -95,12 +97,16 @@ data class MediaTrackInfo(
     val hasPermission: Boolean = true
 )
 
+private enum class DockPage { MUSIC, SETTINGS, DIAGNOSTICS }
+
 @Composable
 internal fun CockpitHud(
     modifier: Modifier = Modifier,
     connection: BleConnectionState = BleConnectionState(),
     hud: HudState = remember { HudState() },
     monitor: ControlMonitor? = null,
+    optionEnabled: (RideOption) -> Boolean = { it.default },
+    onRideOptionChange: (RideOption, Boolean) -> Unit = { _, _ -> },
     mediaInfo: MediaTrackInfo = MediaTrackInfo(),
     positionSeconds: () -> Int = { 0 },
     onTimelineVisible: (Boolean) -> Unit = {},
@@ -149,10 +155,10 @@ internal fun CockpitHud(
         label = "Cockpit"
     ) { expanded ->
         if (expanded) {
-            var diagnostics by remember { mutableStateOf(false) }
+            var page by remember { mutableStateOf(DockPage.MUSIC) }
             var touching by remember { mutableStateOf(false) }
             var interactions by remember { mutableIntStateOf(0) }
-            if (showDock && !hud.pinned && !diagnostics && !touching) {
+            if (showDock && !hud.pinned && page == DockPage.MUSIC && !touching) {
                 LaunchedEffect(interactions) {
                     delay(12.seconds)
                     hud.collapse(true)
@@ -182,13 +188,20 @@ internal fun CockpitHud(
             ) {
                 DockHeader(
                     hud = hud,
-                    diagnostics = diagnostics,
+                    page = page,
                     monitor = monitor,
-                    onSettings = { diagnostics = !diagnostics }
+                    onSettings = {
+                        page = if (page == DockPage.SETTINGS) DockPage.MUSIC else DockPage.SETTINGS
+                    }
                 )
                 Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp))) {
-                    if (diagnostics && monitor != null) {
+                    if (page == DockPage.DIAGNOSTICS && monitor != null) {
                         monitor.Panel()
+                    } else if (page == DockPage.SETTINGS) {
+                        RideSettingsPanel(
+                            optionEnabled, onRideOptionChange,
+                            onDiagnostics = monitor?.let { { page = DockPage.DIAGNOSTICS } }
+                        )
                     } else {
                         DisposableEffect(onTimelineVisible) {
                             onTimelineVisible(true)
@@ -216,17 +229,18 @@ internal fun CockpitHud(
 
 @Composable
 private fun DockHeader(
-    hud: HudState, diagnostics: Boolean, monitor: ControlMonitor?, onSettings: () -> Unit
+    hud: HudState, page: DockPage, monitor: ControlMonitor?, onSettings: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val monitorOnly = monitor?.monitorOnly == true
+    val music = page == DockPage.MUSIC
     Row(
         Modifier.fillMaxWidth().height(54.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         BoxWithConstraints(Modifier.weight(1f).padding(start = 4.dp)) {
             val compact = maxWidth < 100.dp
-            val showMark = !diagnostics && !monitorOnly && !compact
+            val showMark = music && !monitorOnly && !compact
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -238,7 +252,8 @@ private fun DockHeader(
                     stringResource(
                         when {
                             monitorOnly -> R.string.monitor_only
-                            diagnostics -> R.string.controls_title
+                            page == DockPage.SETTINGS -> R.string.ride_settings
+                            page == DockPage.DIAGNOSTICS -> R.string.controls_title
                             else -> R.string.app_name
                         }
                     ),
@@ -248,7 +263,7 @@ private fun DockHeader(
                 )
             }
         }
-        if (!diagnostics) {
+        if (music) {
             val context = LocalContext.current
             IconButton(
                 onClick = {
@@ -266,15 +281,17 @@ private fun DockHeader(
                 )
             }
         }
-        if (monitor != null) {
-            IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
-                Icon(
-                    if (diagnostics) FeatherIcons.X else FeatherIcons.Settings,
-                    stringResource(if (diagnostics) R.string.show_media else R.string.controls_title),
-                    Modifier.size(20.dp),
-                    tint = if (diagnostics) colors.primary else colors.onSurfaceVariant
-                )
-            }
+        IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
+            Icon(
+                when (page) {
+                    DockPage.MUSIC -> FeatherIcons.Settings
+                    DockPage.SETTINGS -> FeatherIcons.X
+                    DockPage.DIAGNOSTICS -> FeatherIcons.ArrowLeft
+                },
+                stringResource(if (page == DockPage.SETTINGS) R.string.show_media else R.string.ride_settings),
+                Modifier.size(20.dp),
+                tint = if (music) colors.onSurfaceVariant else colors.primary
+            )
         }
         IconButton(onClick = { hud.collapse(true) }, modifier = Modifier.size(48.dp)) {
             Icon(FeatherIcons.ChevronLeft, stringResource(R.string.cd_collapse_hud), tint = colors.onSurface)

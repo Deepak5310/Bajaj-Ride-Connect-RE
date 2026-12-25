@@ -91,7 +91,7 @@ larger change between reads.
 
 Google Maps handles navigation on the phone alongside the floating music controls.
 The dock collapses after 12 seconds without a touch. Holding or dragging the seek bar
-suspends the timer, as does opening diagnostics. Tap the clock to keep the dock open
+suspends the timer, as does opening ride settings or diagnostics. Tap the clock to keep the dock open
 or the anchor to restore auto-collapse. Tap the pill in landscape to reopen the dock.
 Drag it vertically along the edge. Its relative position, pin setting and collapsed
 state survive restarts. Portrait temporarily forces the pill.
@@ -103,12 +103,23 @@ progress while the pill is collapsed. Repeated identical media frames within
 one second share a single write.
 
 The pill briefly shows music volume on a ten-step scale, track changes, changes in
-bike connectivity and a low battery warning at 15% while unplugged. A lost bike
-link starts a 30-second grace period for the player that was playing at disconnect.
-Reconnecting cancels the pause. Starting the app without a bike has no effect on music.
-There is no automatic playback on reconnect. In the Mi A3 field test the app
-lost the cluster at 14:51:34 and YouTube Music paused at 14:52:04 on the
-same queue item. The intervening reconnect attempts did not reset the timer.
+bike connectivity and a low battery warning at 15% while unplugged.
+
+Launch My Pulsar manually. When Android reports that an established bike link
+has dropped, My Pulsar immediately sends Pause to the playing session. Bluetooth
+can take time to detect a lost link. Initial scans and retries leave playback alone.
+
+Tap the gear in the dock to open **Ride settings**.
+
+- **Auto-resume** defaults to off. When enabled, reconnecting can resume the same
+  paused session if My Pulsar sent the pause. Switching players, changing the
+  track title or artist, using HUD playback controls, turning the option off
+  or restarting the service cancels the pending resume.
+- **Link vibration** defaults to on. One short pulse signals connection and
+  two signal a lost link.
+- **Last player** defaults to on. If all available sessions are idle, the dock
+  prefers the last app that played. It saves the app's package name locally
+  and clears it when disabled. A playing session always takes priority.
 
 Notification access lets My Pulsar follow Android media sessions. The app uses
 media metadata for the HUD and the cluster.
@@ -168,7 +179,7 @@ The 89-byte V2 layout needs separate firmware verification.
 
 ## Handlebar diagnostics (debug builds only)
 
-While parked, tap the gear in the HUD to open **Handlebar diagnostics** directly.
+While parked, open **Ride settings** with the gear and scroll to **Handlebar diagnostics**.
 Enable **Monitor only** before connecting. The header confirms the setting, which survives
 a restart. Bike control packets still update the decoder. Phone actions from the handlebars,
 including volume and HUD dismissal, are blocked. Touch controls, battery sync and media updates still work.
@@ -198,6 +209,11 @@ including volume and HUD dismissal, are blocked. Touch controls, battery sync an
    the phone percentage. Check track text and timer updates across a reconnect.
 4. Check the cluster display and receipt behavior with the compact 55-byte frame.
    Record any mismatch and the firmware version before changing offsets for V2.
+5. Play music with **Auto-resume** off. Disconnect the bike and check for two
+   short vibrations and a pause when the HUD reports link loss. Reconnect and
+   check for one vibration with music still paused. Enable **Auto-resume**,
+   play again and repeat. Check that the same track resumes once. Repeat with
+   music already paused before disconnect and confirm it stays paused.
 
 ## Testing without a motorcycle
 
@@ -209,7 +225,7 @@ Run the same checks as CI with the Gradle wrapper. On Windows use `./gradlew.bat
 
 - `GattSessionTest` drives the production connection sequence with fake GATT callbacks. It simulates missing and out-of-order callbacks, failed subscriptions, malformed baseline reads, write failures and late completions. A separate loop simulates eight hours of 120 ms polling with 240,000 reads and 2,400 interleaved writes.
 - `ControlCaptureTest` replays seven NS400Z frames recorded on the Mi A3 and checks both Pause edges and the Next-to-Previous interval. The fixture contains only relative timestamps and control bytes.
-- `DisconnectPauseTest` checks the grace period, rescans, reconnects and changes of player.
+- `RidePlaybackTest` checks immediate pause, duplicate link events, optional resume, cancellation and player selection.
 - `PulsarProtocolTest` checks frame layout, UTF-8 truncation, counter baselines and volume resynchronization.
 - `BatteryReadingTest` checks missing and invalid battery readings. `ReconnectDelayTest` checks the retry cap and manual reset.
 - `MediaSyncTest` checks duplicate media suppression, timed volume changes, release pulses and invalid playback timestamps. LCD time fields saturate at 65,535 seconds.
