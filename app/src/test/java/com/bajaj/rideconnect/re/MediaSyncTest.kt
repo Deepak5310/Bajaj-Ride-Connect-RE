@@ -109,9 +109,26 @@ class MediaSyncTest {
     }
 
     @Test
+    fun downHoldRestartsAtFiveSecondsThenAllowsAnotherHoldForPrevious() {
+        val commands = mutableListOf<String>()
+        val skips = TrackSkips({ commands.add("next") }, { commands.add("previous") }) { commands.add("restart") }
+        skips.dispatch(false, 0L, 60_000L)
+        skips.dispatch(false, 120L, 120L)
+        assertEquals(listOf("restart"), commands)
+        skips.dispatch(false, 1_500L, 1_500L)
+        skips.dispatch(false, 1_620L, 120L)
+        assertEquals(listOf("restart", "previous"), commands)
+        skips.dispatch(false, 10_000L, 5_000L)
+        skips.dispatch(false, 15_000L, 4_999L)
+        skips.dispatch(true, 20_000L, 60_000L)
+        skips.dispatch(false, 25_000L, null)
+        assertEquals(listOf("restart", "previous", "restart", "previous", "next", "previous"), commands)
+    }
+
+    @Test
     fun previousCounterWrapAndDuplicateProduceOneCommand() {
         val commands = mutableListOf<String>()
-        val skips = TrackSkips({ commands.add("next") }, { commands.add("previous") })
+        val skips = TrackSkips({ commands.add("next") }, { commands.add("previous") }) { error("Unexpected restart") }
         val packet = ByteArray(20)
         val decoder = ControlDecoder()
         packet[9] = -1

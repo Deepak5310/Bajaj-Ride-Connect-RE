@@ -52,14 +52,15 @@ Left switch block controls (based on Pulsar NS400Z):
 |:---:|:---:|---|:---:|
 | `SET` | Single-press | **Play / Pause Toggle** | `Byte 6` (Play) / `Byte 7` (Pause) |
 | `▲` | Tap / Long-press | **Volume Up** (Tap) / **Next Track** (Hold $\ge 1$s) | `Byte 0` (Vol nibble) / `Byte 8` (Next counter) |
-| `▼` | Tap / Long-press | **Volume Down** (Tap) / **Prev Track** (Hold $\ge 1$s) | `Byte 0` (Vol nibble) / `Byte 9` (Prev counter) |
+| `▼` | Tap / Long-press | **Volume Down** (Tap) / **Restart / Previous** (Hold) | `Byte 0` (Vol nibble) / `Byte 9` (Prev counter) |
 | `⊃` | Single-press | **Collapse HUD** (pending physical verification) | Byte 2 |
 
 Confirm the control bytes on your cluster with **Monitor only** before using live controls.
 
 On the NS400Z PULSAR6741 and Mi A3, four consecutive SET taps produced
-pause, play, pause, play in the Android media session. YouTube Music moved
-from queue item 30 to 29 on a down hold and back to 30 on an up hold.
+pause, play, pause, play in the Android media session. A Down hold around 1:43
+restarted YouTube Music queue item 28 at 0:00. Down holds during the opening
+seconds moved back to items 27 and 26. An Up hold advanced from item 29 to 30.
 Five volume decreases from 9/10 produced Android speaker steps 14, 12, 11,
 9, 8 and 6 out of 15. At 1/10 the release pulse left the phone at 2/15.
 The cluster sends absolute levels, so very fast presses can appear as one
@@ -71,7 +72,7 @@ larger change between reads.
 
 ### Media & Switchgear
 - [x] **Play / Pause**: Single-press `SET` toggles playback reliably.
-- [x] **Track Skip**: Long-press `▲` skips forward; long-press `▼` skips backward.
+- [x] **Track controls** use an Up hold for Next and a Down hold for restart at 0:05 or later. Hold Down again before 0:05 for Previous.
 - [x] **Volume Control**: Tap `▲`/`▼` adjusts volume smoothly with half-step rounding calculation.
 - [x] **Idle release filter** ignores zero after a volume tap on the 26-byte NS400Z profile. Use the phone for full mute on this profile.
 - [x] **Bidirectional Volume Sync**: Phone volume rocker updates HUD and cluster gauge synchronously.
@@ -141,8 +142,14 @@ For cumulative counters, only a single step (including 255 to 0) counts as a pre
 Jumps or conflicting actions reset the baseline without triggering commands. If both
 skip counters advance together, Next wins. Handlebar skips require 2.8 seconds between
 commands in the same direction and 4 seconds when switching direction. HUD taps bypass
-this guard. For seekable YouTube Music tracks already playing for at least three seconds,
-Previous seeks to the start before issuing one skip so the player can go back a track.
+this guard.
+
+For a seekable song at 0:05 or later, holding Down sends only a seek to 0:00.
+A second Down hold in the first five seconds goes to the previous track, with
+a shorter 500 ms duplicate filter after a restart. Players without seek support
+receive Previous directly. The HUD Previous button always requests the previous
+track. When Previous is requested in YouTube Music at 0:03 or later, the app
+seeks to zero first so the player will change tracks.
 
 The compact 55-byte `0210` frame echoes Next/Previous counters at bytes 9 and 10.
 Play, Pause and Stop increment bytes 7, 8 and 11 respectively. Receipts confirm
@@ -176,7 +183,8 @@ including volume and HUD dismissal, are blocked. Touch controls, battery sync an
 2. Turn **Monitor only** off. Verify play, pause, skip and HUD collapse. With playback
    paused, start at 8/10, tap down five times quickly and check for 3/10. Repeat from
    6/10 and check for 1/10. Watch for a zero release pulse that could mute the phone
-   at 1/10. Save the trace before testing an intentional final step to zero.
+   at 1/10. On PULSAR6741, use the phone to mute. Hold Down at 1:00 and confirm the
+   same track restarts. Hold again before 0:05 and confirm the queue moves back once.
 3. Change volume on the phone and check the cluster gauge. Compare battery bars to
    the phone percentage. Check track text and timer updates across a reconnect.
 4. Check the cluster display and receipt behavior with the compact 55-byte frame.
