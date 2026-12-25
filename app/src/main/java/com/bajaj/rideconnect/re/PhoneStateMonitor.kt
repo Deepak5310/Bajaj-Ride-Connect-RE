@@ -16,13 +16,14 @@ import androidx.core.content.ContextCompat
 class PhoneStateMonitor(
     context: Context,
     private val bleManager: PulsarBleManager,
-    private val mediaStateListener: MediaStateListener
+    private val mediaStateListener: MediaStateListener,
+    private val onLowBattery: (Int) -> Unit
 ) {
 
     private val context: Context = context.applicationContext
     private val handler = Handler(Looper.getMainLooper())
 
-    private var battery = BatteryReading()
+    private val battery = BatteryReading()
     private var isRunning = false
 
     private val volumeObserver = object : ContentObserver(handler) {
@@ -39,10 +40,15 @@ class PhoneStateMonitor(
         }
     }
 
-    private fun readBattery(intent: Intent): Boolean = battery.update(
-        intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
-        intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-    )
+    private fun readBattery(intent: Intent): Boolean {
+        val changed = battery.update(
+            intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
+            intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        )
+        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+        battery.lowBatteryAlert(plugged)?.let(onLowBattery)
+        return changed
+    }
 
     private fun isHeadsetConnected(): Boolean {
         try {
@@ -71,7 +77,7 @@ class PhoneStateMonitor(
 
     private val heartbeatRunnable: Runnable = object : Runnable {
         override fun run() {
-            if (isRunning) {
+            if (isRunning && bleManager.connectionState.value.isConnected) {
                 dispatchTelemetry()
                 handler.postDelayed(this, 4000L)
             }
@@ -79,9 +85,8 @@ class PhoneStateMonitor(
     }
 
     internal fun triggerImmediateUpdate() {
-        if (!isRunning) return
         handler.removeCallbacks(heartbeatRunnable)
-        handler.post(heartbeatRunnable)
+        if (isRunning && bleManager.connectionState.value.isConnected) handler.post(heartbeatRunnable)
     }
 
     fun start() {
@@ -93,7 +98,6 @@ class PhoneStateMonitor(
         )
         if (sticky != null) readBattery(sticky)
         context.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver)
-        triggerImmediateUpdate()
     }
 
     fun stop() {
@@ -102,7 +106,6 @@ class PhoneStateMonitor(
         handler.removeCallbacks(heartbeatRunnable)
         context.unregisterReceiver(stateReceiver)
         context.contentResolver.unregisterContentObserver(volumeObserver)
-        battery = BatteryReading()
     }
 
     companion object {

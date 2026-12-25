@@ -59,6 +59,14 @@ class PulsarBleManager(context: Context) {
 
     internal val monitor = controlMonitorFactory(this.context)
     private var session: GattSession? = null
+    private val pollControls = object : Runnable {
+        override fun run() {
+            val link = session ?: return
+            if (!link.ready || !link.polling) return
+            link.poll()
+            if (session === link) mainHandler.postDelayed(this, 120L)
+        }
+    }
     private val operationTimeout = Runnable { session?.timeout() }
     private var scanBeforeDirectRetry = false
 
@@ -364,6 +372,8 @@ class PulsarBleManager(context: Context) {
                 if (delay != null) mainHandler.postDelayed(operationTimeout, delay)
             },
             onReady = {
+                if (session?.polling == true) mainHandler.post(pollControls)
+                Log.i(TAG, "Cluster ready, polling=${session?.polling}")
                 scanBeforeDirectRetry = false
                 retry.reset()
                 prefs.edit { putString(KEY_LAST_MAC, deviceAddress) }
@@ -387,11 +397,8 @@ class PulsarBleManager(context: Context) {
                 Step.MTU -> gatt?.requestMtu(247) == true
                 Step.DISCOVER -> gatt?.discoverServices() == true
                 Step.SUBSCRIBE -> {
-                    val service = gatt?.getService(SERVICE_UUID) ?: return false
-                    if (service.getCharacteristic(CHAR_TELEMETRY_UUID) == null ||
-                        service.getCharacteristic(CHAR_MEDIA_UUID) == null
-                    ) return false
-                    val controls = service.getCharacteristic(CHAR_CONTROLS_UUID) ?: return false
+                    val controls = gatt?.getService(SERVICE_UUID)
+                        ?.getCharacteristic(CHAR_CONTROLS_UUID) ?: return false
                     val cccd = controls.getDescriptor(CCCD_UUID) ?: return false
                     gatt.setCharacteristicNotification(controls, true) &&
                         enableCccdNotification(gatt, cccd)
@@ -435,6 +442,7 @@ class PulsarBleManager(context: Context) {
     }
 
     private fun cleanupGattConnection() {
+        mainHandler.removeCallbacks(pollControls)
         mainHandler.removeCallbacks(operationTimeout)
         session = null
         val gatt = bluetoothGatt
@@ -555,7 +563,17 @@ class PulsarBleManager(context: Context) {
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
-            current(gatt)?.complete(Step.DISCOVER, status == BluetoothGatt.GATT_SUCCESS)
+            val link = current(gatt) ?: return
+            val service = gatt.getService(SERVICE_UUID)
+            val controls = service?.getCharacteristic(CHAR_CONTROLS_UUID)
+            val flags = controls?.properties ?: 0
+            val readable = flags and BluetoothGattCharacteristic.PROPERTY_READ != 0
+            val notify = flags and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0
+            val valid = status == BluetoothGatt.GATT_SUCCESS && readable &&
+                service?.getCharacteristic(CHAR_TELEMETRY_UUID) != null &&
+                service.getCharacteristic(CHAR_MEDIA_UUID) != null
+            Log.i(TAG, "OTC profile valid=$valid controlFlags=$flags")
+            link.discovered(valid, poll = !notify)
         }
 
         override fun onDescriptorWrite(
@@ -577,7 +595,14 @@ class PulsarBleManager(context: Context) {
             gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray?, status: Int
         ) {
             if (characteristic.uuid == CHAR_CONTROLS_UUID) {
-                current(gatt)?.baseline(value, status == BluetoothGatt.GATT_SUCCESS)
+                val link = current(gatt) ?: return
+                val success = status == BluetoothGatt.GATT_SUCCESS
+                if (link.ready) {
+                    link.polled(value, success)?.let { handlebarListener?.invoke(it) }
+                } else {
+                    Log.i(TAG, "Controls baseline status=$status bytes=${value?.size}")
+                    link.baseline(value, success)
+                }
             }
         }
 

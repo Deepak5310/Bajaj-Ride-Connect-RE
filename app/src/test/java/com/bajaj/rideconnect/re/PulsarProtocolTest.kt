@@ -13,6 +13,30 @@ class PulsarProtocolTest {
     private val decoder = ControlDecoder()
 
     @Test
+    fun ns400zMediaSwitchesToggleOnEachPressAndIgnoreRepeats() {
+        val controls = ControlDecoder()
+        val frame = "0100000000000000000000000000000000FFFFFF000000000000".hexToByteArray()
+        assertNull(controls.decode(frame))
+        for (index in 6..9) {
+            for (bit in listOf(1, 0)) {
+                frame[index] = bit.toByte()
+                val action = requireNotNull(controls.decode(frame))
+                assertEquals(index == 6, action.musicPlay)
+                assertEquals(index == 7, action.musicPause)
+                assertEquals(index == 8, action.musicNext)
+                assertEquals(index == 9, action.musicPrev)
+                assertFalse(action.volumeChanged)
+                assertNull(controls.decode(frame))
+            }
+        }
+        frame[8] = 1
+        frame[9] = 1
+        assertFalse(requireNotNull(controls.decode(frame)).hasAction())
+        frame.fill(0)
+        assertFalse(requireNotNull(controls.decode(frame)).hasAction())
+    }
+
+    @Test
     fun testBatteryLevelCalculation() {
         assertEquals(0, PulsarProtocol.getBatteryLevel(0))
         assertEquals(0, PulsarProtocol.getBatteryLevel(19))

@@ -17,6 +17,9 @@ internal class GattSession(
     val controls = ControlDecoder()
     val acks = ControlAcks()
     private var waitingFor: Step? = Step.CONNECT
+    var polling = false
+        private set
+    private var reading = false
     private var closed = false
     private val pending = linkedMapOf<UUID, ByteArray>()
 
@@ -34,6 +37,12 @@ internal class GattSession(
         if (!start(step)) fail("Could not start $step")
     }
 
+    fun discovered(success: Boolean, poll: Boolean) {
+        if (closed || waitingFor != Step.DISCOVER) return
+        polling = poll
+        complete(Step.DISCOVER, success)
+    }
+
     fun complete(step: Step, success: Boolean) {
         if (closed || waitingFor != step) return
         if (!success) {
@@ -43,7 +52,7 @@ internal class GattSession(
         val next = when (step) {
             Step.CONNECT -> Step.MTU
             Step.MTU -> Step.DISCOVER
-            Step.DISCOVER -> Step.SUBSCRIBE
+            Step.DISCOVER -> if (polling) Step.BASELINE else Step.SUBSCRIBE
             Step.SUBSCRIBE -> Step.BASELINE
             Step.BASELINE -> null
         }
@@ -66,9 +75,30 @@ internal class GattSession(
         complete(Step.BASELINE, valid)
     }
 
+    // Read-only clusters share the same single outstanding GATT operation with writes.
+    fun poll() {
+        if (!ready || !polling || reading || active != null) return
+        reading = true
+        setTimeout(1_500L)
+        if (!start(Step.BASELINE)) fail("Could not read controls")
+    }
+
+    fun polled(data: ByteArray?, success: Boolean): PulsarProtocol.HandlebarEvent? {
+        if (!ready || !reading) return null
+        reading = false
+        setTimeout(null)
+        if (!success || data == null || data.size < PulsarProtocol.MIN_CONTROL_BYTES) {
+            fail("Failed control read")
+            return null
+        }
+        drain()
+        return notification(data)
+    }
+
     fun notification(data: ByteArray): PulsarProtocol.HandlebarEvent? {
         if (!ready) return null
-        val event = controls.decode(data)
+        val event = controls.decode(data, polled = polling)
+        if (polling && event == null) return null
         monitor?.observe(data, baseline = false, event = event)
         if (monitor?.monitorOnly == true || event == null || !event.hasAction()) return null
         if (acks.receive(event, data)) onAck()
@@ -78,7 +108,7 @@ internal class GattSession(
     fun enqueue(uuid: UUID, frame: ByteArray) {
         if (!ready) return
         pending[uuid] = frame
-        if (active == null) drain()
+        if (!reading && active == null) drain()
     }
 
     private fun drain() {
@@ -110,6 +140,7 @@ internal class GattSession(
     fun timeout() {
         // The callback has no sequence number. Never reuse a timed-out link for another write.
         if (closed) return
+        if (reading) return fail("Control read timed out")
         val operation = waitingFor ?: active?.uuid ?: return
         fail("Timeout waiting for $operation")
     }

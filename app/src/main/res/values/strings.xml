@@ -65,4 +65,11 @@
     <string name="media_seek">Playback position</string>
     <string name="bike_search">Find bike</string>
     <string name="monitor_only">Monitor only</string>
+    <string name="hud_pinned">HUD stays open</string>
+    <string name="hud_auto">HUD collapses after 12 seconds</string>
+    <string name="cd_pin_hud">Keep HUD open</string>
+    <string name="cd_enable_auto">Enable auto-collapse</string>
+    <string name="pill_volume">Volume %1$d of 10</string>
+    <string name="pill_battery">Battery %1$d%%</string>
+    <string name="pill_reconnecting">Reconnecting</string>
 </resources>

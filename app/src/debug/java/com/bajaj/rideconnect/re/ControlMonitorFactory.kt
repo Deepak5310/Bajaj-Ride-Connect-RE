@@ -2,6 +2,7 @@ package com.bajaj.rideconnect.re
 
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,7 @@ private class DebugMonitor(context: Context) : ControlMonitor {
     override fun observe(packet: ByteArray, baseline: Boolean, event: PulsarProtocol.HandlebarEvent?) {
         val active = capture.recording
         live = capture.observe(SystemClock.elapsedRealtime(), packet, baseline, event)
+        Log.d("Handlebar", "${live?.action} ${live?.changes}")
         if (active && !capture.recording) save(capture.stop())
     }
 

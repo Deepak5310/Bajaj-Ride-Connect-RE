@@ -58,6 +58,25 @@ class MediaSyncTest {
     }
 
     @Test
+    fun ns400zReleaseAfterLastBarDoesNotMuteEvenDuringRapidSteps() {
+        val decoder = ControlDecoder()
+        val frame = "0600000000000000000000000000000000FFFFFF000000000000".hexToByteArray()
+        decoder.decode(frame)
+        volume.fromPhone(6)
+        val received = listOf(0, 5, 0, 4, 0, 3, 0, 2, 0, 1, 0, 1, 0)
+        received.forEachIndexed { index, raw ->
+            frame[0] = raw.toByte()
+            val event = decoder.decode(frame, polled = true)
+            if (event?.volumeChanged == true) {
+                press(event.volumeLevel, index * 240L)
+                decoder.syncAuthoritativeVolume(volume.level)
+            }
+        }
+        assertEquals(listOf(5, 4, 3, 2, 1), levels)
+        assertEquals(1, volume.level)
+    }
+
+    @Test
     fun releasePulseCannotMuteHighVolumeOrUndoAnUpStep() {
         assertFalse(press(0, 100))
         volume.fromPhone(0)

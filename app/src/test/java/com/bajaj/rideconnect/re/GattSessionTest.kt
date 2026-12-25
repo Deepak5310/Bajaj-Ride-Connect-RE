@@ -44,6 +44,71 @@ class GattSessionTest {
         complete(Step.SUBSCRIBE, true)
     }
 
+    private fun pollingLink() = newLink().apply {
+        complete(Step.CONNECT, true)
+        complete(Step.MTU, true)
+        discovered(success = true, poll = true)
+        baseline(baseline, true)
+    }
+
+    @Test
+    fun readOnlyControlsShareTheQueueAndIgnoreUnchangedSamples() {
+        val link = pollingLink()
+        assertTrue(link.ready)
+        assertFalse(steps.contains(Step.SUBSCRIBE))
+        link.poll()
+        link.poll()
+        assertEquals(2, steps.count { it == Step.BASELINE })
+        link.enqueue(telemetry, byteArrayOf(1))
+        link.enqueue(telemetry, byteArrayOf(2))
+        assertTrue(writes.isEmpty())
+        link.controls.syncAuthoritativeVolume(6)
+        assertNull(link.polled(baseline, true))
+        assertEquals(2.toByte(), writes.single().second)
+        link.poll()
+        assertEquals(2, steps.count { it == Step.BASELINE })
+        link.written(telemetry, true)
+        link.poll()
+        val input = baseline.copyOf().apply { this[8]++ }
+        val event = requireNotNull(link.polled(input, true))
+        assertTrue(event.musicNext)
+        assertFalse(event.volumeChanged)
+        link.poll()
+        assertNull(link.polled(input, true))
+        assertNull(timeout)
+    }
+
+    @Test
+    fun clusterInitializationIsNotASkip() {
+        val link = pollingLink()
+        val input = baseline.copyOf(26).apply {
+            this[8]++
+            this[9]++
+            fill(-1, 17, 20)
+        }
+        link.poll()
+        assertNull(link.polled(input, true))
+        input[8]++
+        link.poll()
+        assertTrue(link.polled(input, true)?.musicNext == true)
+    }
+
+    @Test
+    fun failedOrLatePollNeverDispatchesOrUnlocksQueuedWrites() {
+        val link = pollingLink()
+        link.poll()
+        link.enqueue(media, byteArrayOf(1))
+        link.timeout()
+        assertNull(link.polled(baseline, true))
+        assertFalse(link.ready)
+        assertTrue(writes.isEmpty())
+        val other = pollingLink()
+        other.poll()
+        assertNull(other.polled(null, false))
+        assertFalse(other.ready)
+        assertEquals(2, failures.size)
+    }
+
     @Test
     fun onlyValidBaselineUnlocksWritesAndPrimesCountersOnce() {
         val link = newLink()

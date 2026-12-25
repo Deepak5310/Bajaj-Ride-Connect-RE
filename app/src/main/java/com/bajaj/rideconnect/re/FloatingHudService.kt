@@ -21,8 +21,6 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -41,6 +39,8 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.bajaj.rideconnect.re.ui.cockpit.CockpitHud
+import com.bajaj.rideconnect.re.ui.cockpit.HudState
+import com.bajaj.rideconnect.re.ui.cockpit.PillNotice
 import com.bajaj.rideconnect.re.ui.theme.MyPulsarTheme
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -65,7 +65,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var layoutParams: WindowManager.LayoutParams? = null
     private val hudPrefs by lazy { getSharedPreferences("hud", MODE_PRIVATE) }
     private val pill by lazy { PillPosition(hudPrefs.getFloat(PILL_POSITION, 0.5f)) }
-    private var dismissCount by mutableIntStateOf(0)
+    private val hud by lazy { HudState(hudPrefs) }
     private var isExpanded: Boolean = true
     private lateinit var mediaStateListener: MediaStateListener
     private lateinit var bleManager: PulsarBleManager
@@ -82,12 +82,18 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         bleManager = PulsarBleManager(this)
         startInForeground()
         mediaStateListener = MediaStateListener(this)
-        phoneStateMonitor = PhoneStateMonitor(this, bleManager, mediaStateListener)
+        isExpanded = !hud.collapsed && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        phoneStateMonitor = PhoneStateMonitor(this, bleManager, mediaStateListener) {
+            hud.notice = PillNotice.Battery(it)
+        }
+        val disconnectPause = DisconnectPause(
+            lifecycleScope, mediaStateListener::playingController, mediaStateListener::pauseAfterDisconnect
+        )
 
         bleManager.onControlAck = phoneStateMonitor::triggerImmediateUpdate
         bleManager.handlebarListener = { ev ->
             if (ev.dismissHud) {
-                if (isExpanded) dismissCount++
+                if (isExpanded) hud.collapse(true)
             } else {
                 mediaStateListener.handleHandlebarEvent(ev)
             }
@@ -100,18 +106,23 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
         mediaStateListener.onVolumeSync = { level, changed ->
             bleManager.syncVolume(level)
-            if (changed) phoneStateMonitor.dispatchTelemetry(level)
+            if (changed) {
+                hud.notice = PillNotice.Volume(level)
+                phoneStateMonitor.dispatchTelemetry(level)
+            }
         }
 
+        phoneStateMonitor.start()
         lifecycleScope.launch {
             bleManager.connectionState.collect { state ->
-                if (state.isConnected) {
+                val linked = state.isConnected
+                if (!disconnectPause.update(linked)) return@collect
+                hud.notice = PillNotice.Link(linked)
+                if (linked) {
                     mediaStateListener.onClusterConnected()
-                    phoneStateMonitor.start()
                     mediaStateListener.refreshMediaSessions()
-                } else {
-                    phoneStateMonitor.stop()
                 }
+                phoneStateMonitor.triggerImmediateUpdate()
             }
         }
 
@@ -221,7 +232,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                     CockpitHud(
                         connection = bleState,
                         monitor = bleManager.monitor,
-                        dismissCount = dismissCount,
+                        hud = hud,
                         mediaInfo = mediaInfo,
                         onPillDrag = ::movePill,
                         onPillDragEnd = { hudPrefs.edit { putFloat(PILL_POSITION, pill.fraction) } },

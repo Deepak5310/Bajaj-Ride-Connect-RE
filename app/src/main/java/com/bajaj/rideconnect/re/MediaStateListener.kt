@@ -343,6 +343,20 @@ class MediaStateListener(context: Context) {
         sendGlobalMediaKey(globalKeyCode)
     }
 
+    internal fun playingController(): MediaController? = activeController?.takeIf {
+        it.playbackState?.state == PlaybackState.STATE_PLAYING
+    }
+
+    internal fun pauseAfterDisconnect(controller: MediaController) {
+        // Never fall back to a global toggle that could start another player.
+        try {
+            controller.transportControls.pause()
+            scheduleMetadataRefresh()
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Could not pause after disconnect", e)
+        }
+    }
+
     fun togglePlayPause() {
         val controller = resolveActiveController()
         val isPlaying = controller?.playbackState?.state == PlaybackState.STATE_PLAYING
@@ -355,7 +369,17 @@ class MediaStateListener(context: Context) {
 
     fun skipNext() = dispatchTransportAction(KeyEvent.KEYCODE_MEDIA_NEXT) { skipToNext() }
 
-    fun skipPrevious() = dispatchTransportAction(KeyEvent.KEYCODE_MEDIA_PREVIOUS) { skipToPrevious() }
+    fun skipPrevious() = dispatchTransportAction(KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
+        // YouTube Music otherwise interprets Previous mid-track as restart.
+        val controller = activeController
+        if (controller != null && controller.packageName.endsWith(".youtube.music")) {
+            val state = controller.playbackState
+            if (state != null && state.actions and PlaybackState.ACTION_SEEK_TO != 0L &&
+                calculateCurrentPositionMs(state) >= 3_000L
+            ) seekTo(0L)
+        }
+        skipToPrevious()
+    }
 
     private fun seekTo(positionMs: Long) {
         val controller = resolveActiveController()

@@ -52,10 +52,18 @@ Left switch block controls (based on Pulsar NS400Z):
 |:---:|:---:|---|:---:|
 | `SET` | Single-press | **Play / Pause Toggle** | `Byte 6` (Play) / `Byte 7` (Pause) |
 | `▲` | Tap / Long-press | **Volume Up** (Tap) / **Next Track** (Hold $\ge 1$s) | `Byte 0` (Vol nibble) / `Byte 8` (Next counter) |
-| `▼` | Tap / Long-press | **Volume Down** (Tap down to mute `0`) / **Prev Track** (Hold $\ge 1$s) | `Byte 0` (Vol nibble) / `Byte 9` (Prev counter) |
+| `▼` | Tap / Long-press | **Volume Down** (Tap) / **Prev Track** (Hold $\ge 1$s) | `Byte 0` (Vol nibble) / `Byte 9` (Prev counter) |
 | `⊃` | Single-press | **Collapse HUD** (pending physical verification) | Byte 2 |
 
-Confirm the counters on your cluster with **Monitor only** before using live controls.
+Confirm the control bytes on your cluster with **Monitor only** before using live controls.
+
+On the NS400Z PULSAR6741 and Mi A3, four consecutive SET taps produced
+pause, play, pause, play in the Android media session. YouTube Music moved
+from queue item 30 to 29 on a down hold and back to 30 on an up hold.
+Five volume decreases from 9/10 produced Android speaker steps 14, 12, 11,
+9, 8 and 6 out of 15. At 1/10 the release pulse left the phone at 2/15.
+The cluster sends absolute levels, so very fast presses can appear as one
+larger change between reads.
 
 ---
 
@@ -65,8 +73,7 @@ Confirm the counters on your cluster with **Monitor only** before using live con
 - [x] **Play / Pause**: Single-press `SET` toggles playback reliably.
 - [x] **Track Skip**: Long-press `▲` skips forward; long-press `▼` skips backward.
 - [x] **Volume Control**: Tap `▲`/`▼` adjusts volume smoothly with half-step rounding calculation.
-- [x] **Full Mute Step-Down**: Step down smoothly to complete silence/mute (`0`) matching `Controls.java`.
-- [x] **Idle Release Filter**: Drops transient `volume=0` release pulses when `target > 1` or stepping up.
+- [x] **Idle release filter** ignores zero after a volume tap on the 26-byte NS400Z profile. Use the phone for full mute on this profile.
 - [x] **Bidirectional Volume Sync**: Phone volume rocker updates HUD and cluster gauge synchronously.
 - [x] **LCD Track Metadata**: Streams Title, Artist, and Album with UTF-8 multi-byte safe truncation ($\le 32$ B).
 - [x] **Continuous Playback Ticker**: 1-second progress ticker streams elapsed time (`00:01`, `00:02`, ...).
@@ -82,8 +89,20 @@ Confirm the counters on your cluster with **Monitor only** before using live con
 ## Dedicated bike phone
 
 Google Maps handles navigation on the phone alongside the floating music controls.
-Drag the collapsed pill up or down along the screen edge. It remembers its relative
-position across rotations and app restarts. Tap it in landscape to reopen the dock.
+The dock collapses after 12 seconds without a touch. Holding or dragging the seek bar
+suspends the timer, as does opening diagnostics. Tap the clock to keep the dock open
+or the anchor to restore auto-collapse. Tap the pill in landscape to reopen the dock.
+Drag it vertically along the edge. Its relative position, pin setting and collapsed
+state survive restarts. Portrait temporarily forces the pill.
+
+The pill briefly shows music volume on a ten-step scale, track changes, changes in
+bike connectivity and a low battery warning at 15% while unplugged. A lost bike
+link starts a 30-second grace period for the player that was playing at disconnect.
+Reconnecting cancels the pause. Starting the app without a bike has no effect on music.
+There is no automatic playback on reconnect. In the Mi A3 field test the app
+lost the cluster at 14:51:34 and YouTube Music paused at 14:52:04 on the
+same queue item. The intervening reconnect attempts did not reset the timer.
+
 Notification access lets My Pulsar follow Android media sessions. The app uses
 media metadata for the HUD and the cluster.
 
@@ -98,18 +117,32 @@ It gives no information about actual network coverage.
 Service UUID: 0010676e-6972-6565-6e69-676e4543544f
 ├── Char 0210 (Telemetry, 55 B): Byte 0: Headset & Volume | Byte 1: Battery (0-4) | Byte 2: Fixed 4 bars
 ├── Char 0610 (Media, 105 B):    Bytes 1-33: Title | Bytes 34-66: Artist | Bytes 67-99: Album | Bytes 100-104: Time & State
-└── Char 0a10 (Controls, 20 B):  Byte 0: Vol nibble | Byte 6/7: Play/Pause | Byte 8: Next | Byte 9: Prev | Byte 10: Stop | Byte 2: Collapse HUD
+└── Char 0a10 (Controls, 20/26 B):  Byte 0: Vol nibble | Byte 6/7: Play/Pause | Byte 8: Next | Byte 9: Prev | Byte 10: Stop | Byte 2: Collapse HUD
 ```
 
 ---
 
 ### Control receipts and timing
 
-A baseline read primes each connection. For button counters, only a single step
-(including 255 to 0) counts as a press. Jumps or conflicting actions reset the
-baseline without triggering commands. If both skip counters advance together,
-Next wins. Handlebar skips require 2.8 seconds between commands in the same
-direction and 4 seconds when switching direction. HUD taps bypass this guard.
+A baseline read primes each connection. A readable, notifying control channel uses
+the CCCD. On the tested PULSAR6741 the negotiated MTU was 146, the control value
+was 26 bytes and the channel was read-only. For this profile the app checks for
+changes every 120 ms while the GATT queue is free. Identical reads are ignored.
+The initial simultaneous skip counter changes with the firmware initialization
+pattern are ignored too.
+
+PULSAR6741 returns 26 bytes with FF at offsets 17 through 19. On this profile,
+media bytes 6 through 9 toggle between 0 and 1 on successive presses. Both edges
+count. A simultaneous change to both skip bits is ignored. Volume returns to zero
+after release, even at the last bar. Zero is therefore treated as idle here.
+For other profiles, a zero can still mute from level 1 after a downward step.
+
+For cumulative counters, only a single step (including 255 to 0) counts as a press.
+Jumps or conflicting actions reset the baseline without triggering commands. If both
+skip counters advance together, Next wins. Handlebar skips require 2.8 seconds between
+commands in the same direction and 4 seconds when switching direction. HUD taps bypass
+this guard. For seekable YouTube Music tracks already playing for at least three seconds,
+Previous seeks to the start before issuing one skip so the player can go back a track.
 
 The compact 55-byte `0210` frame echoes Next/Previous counters at bytes 9 and 10.
 Play, Pause and Stop increment bytes 7, 8 and 11 respectively. Receipts confirm
@@ -121,7 +154,7 @@ The 89-byte V2 layout needs separate firmware verification.
 
 While parked, tap the gear in the HUD to open **Handlebar diagnostics** directly.
 Enable **Monitor only** before connecting. The header confirms the setting, which survives
-a restart. Bike notifications still update the decoder. Phone actions from the handlebars,
+a restart. Bike control packets still update the decoder. Phone actions from the handlebars,
 including volume and HUD dismissal, are blocked. Touch controls, battery sync and media updates still work.
 
 - **Record** starts a fresh capture. Press one switch at a time. Note which button you pressed,
@@ -158,15 +191,16 @@ Run the same checks as CI with the Gradle wrapper. On Windows use `./gradlew.bat
 ```
 
 - `GattSessionTest` drives the production connection sequence with fake GATT callbacks. It simulates missing and out-of-order callbacks, failed subscriptions, malformed baseline reads, write failures and late completions.
+- `DisconnectPauseTest` checks the grace period, rescans, reconnects and changes of player.
 - `PulsarProtocolTest` checks frame layout, UTF-8 truncation, counter baselines and volume resynchronization.
 - `BatteryReadingTest` checks missing and invalid battery readings. `ReconnectDelayTest` checks the retry cap and manual reset.
 - `MediaSyncTest` simulates timed volume changes, release pulses and invalid playback timestamps. LCD time fields saturate at 65,535 seconds.
 - On a phone, toggle Bluetooth off and on with no bike nearby. The HUD should stay unlinked and allow another connection attempt.
 - Play a track for at least five seconds and tap Previous once. Check the player handles one command. Some players restart the current track. Revoke notification access and check the HUD clears the track. Grant it again and verify the current track returns.
 
-For a bench test, use a second BLE peripheral that advertises the OTC service above. Expose writable `0210`, write-without-response `0610` and readable, notifiable `0a10` with a CCCD. Support an MTU of at least 108. Start with a 20-byte zero baseline and increment byte 8 once, then repeat the packet. Expect one Next command. Remove the CCCD and reconnect. The HUD should never show LINKED. Restore the CCCD and verify recovery. For volume, start the phone at 3/10. Send byte 0 values 2, 1 and 0 at 100 ms intervals, then 1 and a quick 0. Expect mute followed by a rise to 1 with the release pulse ignored. Change phone volume within 500 ms of a cluster change and check the next telemetry frame reflects it.
+For a bench test, use a second BLE peripheral that advertises the OTC service above. Expose writable `0210`, write-without-response `0610` and readable, notifiable `0a10` with a CCCD. Support an MTU of at least 108. Start with a 20-byte zero baseline and increment byte 8 once, then repeat the packet. Expect one Next command. Remove the CCCD and reconnect. The HUD should never show LINKED. Restore the CCCD and verify recovery. Then advertise the controls as read-only and verify that polling starts after the baseline. For volume, start the phone at 3/10. Send byte 0 values 2, 1 and 0 at 100 ms intervals, then 1 and a quick 0. Expect mute followed by a rise to 1 with the release pulse ignored. Change phone volume within 500 ms of a cluster change and check the next telemetry frame reflects it.
 
-A real cluster is still needed to confirm firmware timing, button release pulses and LCD rendering.
+Check timing, release pulses and LCD rendering on each additional cluster firmware.
 
 ---
 
