@@ -48,7 +48,7 @@ Keep the signing key backed up and use the same key for future updates.
   Portrait shows the capsule. Its relative position, the pin and collapsed state
   survive restarts.
 - The 12-second collapse timer stops during touch, seeking, settings and diagnostics.
-  The clock pins the dock and the anchor restores the timer. The capsule briefly
+  **Keep HUD open** in Ride settings disables the timer. The capsule briefly
   shows track changes, link status, volume and a low battery alert at or below
   15% while unplugged.
 - The equalizer settles after a short animation. During playback the one-second

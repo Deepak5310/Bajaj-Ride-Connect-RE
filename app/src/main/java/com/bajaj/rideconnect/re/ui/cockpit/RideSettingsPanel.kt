@@ -28,24 +28,14 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.ChevronRight
 
 @Composable
-internal fun RideSettingsPanel(enabled: (RideOption) -> Boolean, onChange: (RideOption, Boolean) -> Unit, onDiagnostics: (() -> Unit)?) {
+internal fun RideSettingsPanel(hud: HudState, enabled: (RideOption) -> Boolean, onChange: (RideOption, Boolean) -> Unit, onDiagnostics: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     Column(Modifier.fillMaxSize().background(colors.surface).verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+        val hint = if (hud.pinned) stringResource(R.string.hud_pinned) else stringResource(R.string.hud_auto, HUD_COLLAPSE_SECONDS)
+        SettingSwitch(R.string.ride_keep_open, hint, hud.pinned, hud::pin)
         for (option in RideOption.entries) {
-            val checked = enabled(option)
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 54.dp).toggleable(checked, role = Role.Switch) { onChange(option, it) }
-                    .padding(horizontal = 12.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(option.label), style = type.labelLarge, color = colors.onSurface)
-                    Text(stringResource(option.hint), style = type.bodySmall, color = colors.onSurfaceVariant)
-                }
-                Switch(checked = checked, onCheckedChange = null)
-            }
+            SettingSwitch(option.label, stringResource(option.hint), enabled(option)) { onChange(option, it) }
         }
         Text(
             stringResource(R.string.ride_pause), style = type.bodySmall, color = colors.secondary,
@@ -60,5 +50,23 @@ internal fun RideSettingsPanel(enabled: (RideOption) -> Boolean, onChange: (Ride
                 Icon(FeatherIcons.ChevronRight, null, tint = colors.primary)
             }
         }
+    }
+}
+
+@Composable
+private fun SettingSwitch(label: Int, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 54.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 12.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(label), style = type.labelLarge, color = colors.onSurface)
+            Text(hint, style = type.bodySmall, color = colors.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = null)
     }
 }

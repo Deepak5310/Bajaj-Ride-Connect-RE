@@ -52,15 +52,14 @@
     <string name="cd_collapse_hud">Collapse HUD</string>
     <string name="cd_expand_hud">Expand HUD</string>
     <string name="cd_rotate_screen">Rotate to landscape for Cockpit HUD</string>
-    <string name="cd_pin_hud">Keep HUD open</string>
-    <string name="cd_enable_auto">Enable auto-collapse</string>
-    <string name="hud_pinned">HUD stays open</string>
-    <string name="hud_auto">HUD collapses after 12 seconds</string>
     <string name="pill_volume">Volume %1$d of 10</string>
     <string name="pill_battery">Battery %1$d%%</string>
     <string name="pill_reconnecting">Reconnecting</string>
 
     <string name="ride_settings">Ride settings</string>
+    <string name="ride_keep_open">Keep HUD open</string>
+    <string name="hud_pinned">Auto-collapse off</string>
+    <string name="hud_auto">Collapses after %1$ds</string>
     <string name="ride_resume">Auto-resume</string>
     <string name="ride_resume_hint">On bike reconnect</string>
     <string name="ride_vibration">Link vibration</string>

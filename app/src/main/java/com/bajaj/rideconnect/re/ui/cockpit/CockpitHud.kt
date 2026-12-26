@@ -68,13 +68,11 @@ import com.bajaj.rideconnect.re.R
 import com.bajaj.rideconnect.re.RideOption
 import com.bajaj.rideconnect.re.ui.theme.MyPulsarTheme
 import compose.icons.FeatherIcons
-import compose.icons.feathericons.Anchor
 import compose.icons.feathericons.ArrowLeft
 import compose.icons.feathericons.Battery
 import compose.icons.feathericons.Bluetooth
 import compose.icons.feathericons.ChevronLeft
 import compose.icons.feathericons.ChevronRight
-import compose.icons.feathericons.Clock
 import compose.icons.feathericons.Music
 import compose.icons.feathericons.Power
 import compose.icons.feathericons.Settings
@@ -160,7 +158,7 @@ internal fun CockpitHud(
 
             if (showDock && !hud.pinned && page == DockPage.MUSIC && !touching) {
                 LaunchedEffect(interactions) {
-                    delay(12.seconds)
+                    delay(HUD_COLLAPSE_SECONDS.seconds)
                     hud.collapse(true)
                 }
             }
@@ -190,7 +188,7 @@ internal fun CockpitHud(
                     when (page) {
                         DockPage.DIAGNOSTICS if monitor != null -> monitor.Panel()
                         DockPage.SETTINGS -> RideSettingsPanel(
-                            optionEnabled, onRideOptionChange,
+                            hud, optionEnabled, onRideOptionChange,
                             onDiagnostics = monitor?.let { { page = DockPage.DIAGNOSTICS } }
                         )
                         else -> {
@@ -222,43 +220,26 @@ private fun DockHeader(hud: HudState, page: DockPage, monitor: ControlMonitor?, 
     val type = MaterialTheme.typography
     val monitorOnly = monitor?.monitorOnly == true
     val music = page == DockPage.MUSIC
+    val title = when {
+        monitorOnly -> R.string.monitor_only
+        page == DockPage.SETTINGS -> R.string.ride_settings
+        page == DockPage.DIAGNOSTICS -> R.string.controls_title
+        else -> R.string.app_name
+    }
     Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
         BoxWithConstraints(Modifier.weight(1f).padding(start = 4.dp)) {
             val compact = maxWidth < 100.dp
-            val showMark = music && !monitorOnly && !compact
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (showMark) { Icon(painterResource(R.drawable.ic_hud_mark), null, Modifier.size(22.dp), tint = Color.Unspecified) }
-                Text(
-                    stringResource(
-                        when {
-                            monitorOnly -> R.string.monitor_only
-                            page == DockPage.SETTINGS -> R.string.ride_settings
-                            page == DockPage.DIAGNOSTICS -> R.string.controls_title
-                            else -> R.string.app_name
-                        }
-                    ),
-                    style = if (compact) type.labelLarge else type.titleMedium,
-                    color = if (monitorOnly) colors.primary else colors.onBackground,
-                    maxLines = 2
-                )
+            val showMark = music && !monitorOnly
+            val titleStyle = when {
+                !compact -> type.titleMedium
+                showMark -> type.labelMedium
+                else -> type.labelLarge
             }
-        }
-        if (music) {
-            val context = LocalContext.current
-            IconButton(
-                onClick = {
-                    hud.togglePin()
-                    val message = if (hud.pinned) R.string.hud_pinned else R.string.hud_auto
-                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-                },
-                modifier = Modifier.size(48.dp)
-            ) {
-                Icon(
-                    if (hud.pinned) FeatherIcons.Anchor else FeatherIcons.Clock,
-                    stringResource(if (hud.pinned) R.string.cd_enable_auto else R.string.cd_pin_hud),
-                    Modifier.size(19.dp),
-                    tint = if (hud.pinned) colors.primary else colors.onSurfaceVariant
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (showMark) {
+                    Icon(painterResource(R.drawable.ic_hud_mark), null, Modifier.size(if (compact) 16.dp else 22.dp), tint = Color.Unspecified)
+                }
+                Text(stringResource(title), style = titleStyle, color = if (monitorOnly) colors.primary else colors.onBackground, maxLines = 2)
             }
         }
         IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {

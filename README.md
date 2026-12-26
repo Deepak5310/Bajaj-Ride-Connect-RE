@@ -12,7 +12,7 @@ the handlebars and see track information on a compatible Bluetooth instrument cl
    rotate to landscape. The HUD opens alongside Google Maps.
 
 Tap the capsule to expand it or drag it up and down. The dock collapses after
-12 seconds of inactivity. Tap the clock to keep it open.
+12 seconds of inactivity. To disable the timer, turn on **Ride settings → Keep HUD open**.
 
 ## Handlebar controls
 

@@ -8,6 +8,8 @@ import androidx.core.content.edit
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
+internal const val HUD_COLLAPSE_SECONDS = 12
+
 internal sealed class PillNotice {
     class Volume(val level: Int) : PillNotice()
     class Track(val title: String) : PillNotice()
@@ -30,9 +32,10 @@ internal class HudState(private val prefs: SharedPreferences? = null) {
         prefs?.edit { putBoolean(COLLAPSED, value) }
     }
 
-    fun togglePin() {
-        pinned = !pinned
-        prefs?.edit { putBoolean(PINNED, pinned) }
+    fun pin(value: Boolean) {
+        if (value == pinned) return
+        pinned = value
+        prefs?.edit { putBoolean(PINNED, value) }
     }
 
     private companion object {
