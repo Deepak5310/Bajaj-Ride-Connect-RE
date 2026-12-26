@@ -10,20 +10,13 @@ jobs:
   release:
     if: github.ref == 'refs/heads/compose-app'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 25
-
-      - uses: gradle/actions/setup-gradle@v6
-
-      - name: Run unit tests, lint and build the release APK
-        run: ./gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+      - uses: ./.github/actions/check-android
 
       - name: Prepare release APK
         id: apk
@@ -49,12 +42,17 @@ jobs:
           keystore=$(mktemp "$RUNNER_TEMP/release.XXXXXX")
           trap 'rm -f "$keystore"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
-          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
           signed=app/build/outputs/apk/release/app-release.apk
-          "$signer" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" \
+          apksigner sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$signed" "$unsigned"
-          "$signer" verify "$signed"
+          apksigner verify --verbose "$signed"
+          zipalign -c -P 16 4 "$signed"
           echo "path=$signed" >> "$GITHUB_OUTPUT"
+
+      - name: Record release checksum
+        run: |
+          echo '### APK SHA-256' >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "${{ steps.apk.outputs.path }}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload release APK
         uses: actions/upload-artifact@v7

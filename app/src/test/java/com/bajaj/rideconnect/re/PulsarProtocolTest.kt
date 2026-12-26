@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.charset.StandardCharsets
+import kotlin.random.Random
 
 class PulsarProtocolTest {
 
@@ -149,21 +150,30 @@ class PulsarProtocolTest {
     }
 
     @Test
-    fun testBuildMediaFrameUtf8MultiByteTruncation() {
-        val multiByteTitle = "नमस्ते दुनिया नमस्ते दुनिया नमस्ते दुनिया"
-        val frame = PulsarProtocol.buildMediaFrame(
-            title = multiByteTitle,
-            artist = null,
-            album = null,
-            positionSec = 0,
-            durationSec = 0,
-            playbackState = 1
-        )
+    fun mediaFieldsKeepTheLongestCompleteUtf8Prefix() {
+        val random = Random(37)
+        val symbols = listOf("a", " ", "é", "क", "ि", "🎵", "🏍")
+        fun verify(title: String?, artist: String?, album: String?) {
+            val frame = PulsarProtocol.buildMediaFrame(title, artist, album, 60, 300, 2)
+            listOf(title, artist, album).forEachIndexed { index, field ->
+                val offset = 1 + index * 33
+                val size = frame[offset].toInt()
+                assertTrue(size in 0..32)
+                val decoded = frame.decodeToString(offset + 1, offset + 1 + size, throwOnInvalidSequence = true)
+                val original = field.orEmpty()
+                assertTrue(original.startsWith(decoded))
+                if (decoded.length < original.length) {
+                    val next = Character.offsetByCodePoints(original, decoded.length, 1)
+                    assertTrue(original.substring(0, next).encodeToByteArray().size > 32)
+                }
+                assertTrue((size until 32).all { frame[offset + 1 + it] == 0.toByte() })
+            }
+        }
 
-        val titleLen = frame[1].toInt() and 0xFF
-        assertTrue("Truncated byte length must be <= 32", titleLen <= 32)
-        val extracted = String(frame, 2, titleLen, StandardCharsets.UTF_8)
-        assertFalse("Decoded string must not contain replacement characters", extracted.contains("�"))
+        verify("नमस्ते दुनिया नमस्ते दुनिया नमस्ते दुनिया", null, null)
+        verify("a".repeat(32), "b".repeat(28) + "🎵", "c".repeat(29) + "🎵")
+        fun randomField() = buildString { repeat(random.nextInt(70)) { append(symbols.random(random)) } }
+        repeat(2_000) { verify(randomField(), randomField(), randomField()) }
     }
 
     @Test

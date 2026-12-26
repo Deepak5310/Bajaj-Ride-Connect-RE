@@ -23,9 +23,9 @@ later the app also requests permission to show the foreground service notificati
 
 Open **Actions → Android Release → Run workflow**, select `compose-app` and
 start the run. Download the APK from **Artifacts** on the run summary.
-The [release workflow](../.github/workflows/release.yml) runs the existing unit
-tests and release lint before uploading the optimized APK. It only runs on
-manual dispatch. The debug workflow is separate.
+The [release workflow](../.github/workflows/release.yml) runs both JVM suites,
+release lint and the optimized APK checks. It skips the debug APK and emulator.
+The run summary includes the downloadable APK's SHA-256 checksum.
 
 With no signing secrets, the artifact is `app-release-unsigned.apk`. Sign it
 before installing. For an installable `app-release.apk`, add these repository
@@ -217,16 +217,33 @@ including volume and HUD dismissal, are blocked. Touch controls, battery sync an
 
 ## Testing without a motorcycle
 
-Run the same checks as CI with the Gradle wrapper. On Windows use `.\gradlew.bat`.
+Every push to `compose-app` triggers [Android CI](../.github/workflows/build.yml).
+It runs JVM tests and lint for both variants, builds both APKs and checks ZIP
+integrity, alignment, debuggability, debug signing and the release R8 mapping.
+CI caches a clean Android 11 emulator snapshot before installing the app.
+It tests the debug APK and an optimized release copy signed with the runner's
+debug key. Each gets a fresh install. The test waits for the landscape HUD to
+collapse, taps the visible capsule and times the next collapse. It allows
+11.5–15 seconds for the 12-second timer, including input and polling delays.
+Real BLE timing still needs a physical cluster.
+
+The run summary shows test counts and lint findings. Lint warnings fail the check.
+Download `android-reports` for details or `app-debug` for the debug APK.
+On a HUD test failure, `hud-failure` retains the emulator screenshot, recent
+Logcat output and window state for three days when ADB is available.
+Release APK downloads remain manual. To reproduce the Gradle checks locally,
+use the wrapper below or `.\gradlew.bat` on Windows.
 
 ```bash
-./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+./gradlew -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \
+  :app:testDebugUnitTest :app:testReleaseUnitTest :app:lintDebug :app:lintRelease \
+  :app:assembleDebug :app:assembleRelease
 ```
 
 - `GattSessionTest` drives the production connection sequence with fake GATT callbacks. It simulates missing and out-of-order callbacks, failed subscriptions, malformed baseline reads, write failures and late completions. A separate loop simulates eight hours of 120 ms polling with 240,000 reads and 2,400 interleaved writes.
-- `ControlCaptureTest` replays seven recorded 26-byte control frames and checks both Pause edges and the Next-to-Previous interval. The fixture contains only relative timestamps and control bytes.
+- `ControlReplayTest` checks seven recorded control frames in polling and notification modes for both variants. `ControlCaptureTest` checks the debug recorder using the same anonymous fixture.
 - `RidePlaybackTest` checks immediate pause, duplicate link events, optional resume and cancellation.
-- `PulsarProtocolTest` checks frame layout, UTF-8 truncation, counter baselines and volume resynchronization.
+- `PulsarProtocolTest` checks frame layout, UTF-8 truncation across 2,000 seeded media frames, counter baselines and volume resynchronization.
 - `BatteryReadingTest` checks missing and invalid battery readings. `ReconnectDelayTest` checks the retry cap and manual reset.
 - `MediaSyncTest` checks duplicate media suppression, timed volume changes, release pulses and invalid playback timestamps. LCD time fields saturate at 65,535 seconds.
 

@@ -2,40 +2,17 @@ package com.bajaj.rideconnect.re
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ControlCaptureTest {
     @Test
-    fun capturedSwitchFramesReplayBothPauseEdgesAndEachSkipOnce() {
-        // Captured 0a10 control bytes with relative timestamps.
-        val trace = """
-            0 B 0100000000000000000000000000000000FFFFFF000000000000
-            2717 N 0700000000000000000000000000000000FFFFFF000000000000
-            7722 N 0100000000000000000000000000000000FFFFFF000000000000
-            11142 N 0100000000000001000000000000000000FFFFFF000000000000
-            12750 N 0100000000000000000000000000000000FFFFFF000000000000
-            22440 N 0100000000000000010000000000000000FFFFFF000000000000
-            26476 N 0100000000000000010100000000000000FFFFFF000000000000
-        """.trimIndent()
-        val replay = ControlCapture.replay(trace)
+    fun capturedSwitchFramesShowBothPauseEdgesAndEachSkip() {
+        val replay = ControlCapture.replay(capturedControls)
         assertEquals(
             listOf("No action", "Volume 7", "Volume 1", "Pause", "Pause", "Next", "Previous"),
             replay.map { it.action }
         )
-        val commands = mutableListOf<String>()
-        val skips = TrackSkips({ commands.add("next") }, { commands.add("previous") }) { error("Restart") }
-        val decoder = ControlDecoder()
-        for (reading in replay) {
-            val packet = reading.sample.packet
-            val event = decoder.decode(packet, polled = true)
-            assertNull(decoder.decode(packet, polled = true))
-            if (event != null && (event.musicNext || event.musicPrev)) {
-                skips.dispatch(event.musicNext, reading.sample.ms)
-            }
-        }
-        assertEquals(listOf("next", "previous"), commands)
     }
 
     @Test

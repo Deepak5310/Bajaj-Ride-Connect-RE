@@ -1,0 +1,69 @@
+name: Check Android
+description: Test both variants and verify the requested APKs before upload
+
+inputs:
+  include-debug-apk:
+    description: Also lint, assemble and verify the debug app
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: 25
+
+    - uses: gradle/actions/setup-gradle@v6
+
+    - name: Run JVM tests, Android lint and APK builds
+      shell: bash
+      env:
+        INCLUDE_DEBUG: ${{ inputs.include-debug-apk }}
+      run: |
+        tasks=(:app:testDebugUnitTest :app:testReleaseUnitTest :app:lintRelease :app:assembleRelease)
+        if [[ "$INCLUDE_DEBUG" == true ]]; then
+          tasks+=(:app:lintDebug :app:assembleDebug)
+        fi
+        ./gradlew -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --build-cache --continue "${tasks[@]}"
+
+    - name: Summarize tests and enforce clean lint
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/reports.py" "${{ inputs.include-debug-apk }}" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload test and lint reports
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: android-reports
+        path: |
+          app/build/reports/tests/
+          app/build/test-results/test*UnitTest/TEST-*.xml
+          app/build/reports/lint-results-*
+        retention-days: 7
+        if-no-files-found: warn
+
+    - name: Verify APK integrity, alignment and build type
+      shell: bash
+      env:
+        INCLUDE_DEBUG: ${{ inputs.include-debug-apk }}
+      run: |
+        tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+        echo "$tools" >> "$GITHUB_PATH"
+        check_apk() {
+          unzip -tq "$1"
+          "$tools/zipalign" -c -P 16 4 "$1"
+          local metadata
+          metadata=$("$tools/aapt2" dump badging "$1")
+          local debuggable=false
+          if grep -q '^application-debuggable' <<< "$metadata"; then debuggable=true; fi
+          [[ "$debuggable" == "$2" ]]
+        }
+        test -s app/build/outputs/mapping/release/mapping.txt
+        check_apk app/build/outputs/apk/release/app-release-unsigned.apk false
+        if [[ "$INCLUDE_DEBUG" == true ]]; then
+          debug=app/build/outputs/apk/debug/app-debug.apk
+          check_apk "$debug" true
+          "$tools/apksigner" verify "$debug"
+        fi
