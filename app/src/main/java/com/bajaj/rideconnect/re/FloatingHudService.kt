@@ -206,6 +206,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             PixelFormat.TRANSLUCENT
         ).apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fitInsetsSides = WindowInsets.Side.LEFT or WindowInsets.Side.RIGHT
             gravity = Gravity.START or Gravity.TOP
         }
         applyOverlayDimensions(params)

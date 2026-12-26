@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -293,7 +295,8 @@ private fun BikeControls(connection: BleConnectionState, onBikeClick: () -> Unit
         }
     }
 
-    Row(Modifier.fillMaxWidth().height(62.dp), verticalAlignment = Alignment.CenterVertically) {
+    val controls = Modifier.fillMaxWidth().heightIn(min = 62.dp).navigationBarsPadding().height(56.dp)
+    Row(controls, verticalAlignment = Alignment.CenterVertically) {
         if (confirm) {
             Surface(
                 onClick = onExitApp,
