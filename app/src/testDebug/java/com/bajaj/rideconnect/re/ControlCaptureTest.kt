@@ -25,6 +25,21 @@ class ControlCaptureTest {
     }
 
     @Test
+    fun saveWithoutFreshDataCannotReplaceAnEarlierRecording() {
+        val trace = ControlCapture()
+        trace.observe(1, ByteArray(20), true, null)
+        trace.start(100)
+        assertEquals(0, trace.count)
+        assertTrue(trace.stop().isEmpty())
+        trace.start(200)
+        trace.observe(210, ByteArray(2), false, null)
+        assertTrue(trace.stop().isEmpty())
+        trace.start(300)
+        trace.observe(310, ByteArray(26), true, null)
+        assertEquals(1, trace.count)
+    }
+
+    @Test
     fun midRideCaptureCopiesBuffersAndRestartsOnReconnect() {
         val trace = ControlCapture()
         val packet = ByteArray(20)

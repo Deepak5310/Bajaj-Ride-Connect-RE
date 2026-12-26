@@ -1,5 +1,6 @@
 package com.bajaj.rideconnect.re
 
+import android.bluetooth.BluetoothGattCharacteristic as Characteristic
 import androidx.compose.runtime.Composable
 import com.bajaj.rideconnect.re.GattSession.Step
 import org.junit.Assert.assertEquals
@@ -51,6 +52,34 @@ class GattSessionTest {
         complete(Step.MTU, true)
         discovered(success = true, poll = true)
         baseline(baseline, true)
+    }
+
+    @Test
+    fun writeTypeRejectsUnwritableChannelsAndRespectsBothSupportedModes() {
+        val both = Characteristic.PROPERTY_WRITE or Characteristic.PROPERTY_WRITE_NO_RESPONSE
+        for (media in listOf(false, true)) {
+            assertNull(gattWriteType(0, media))
+            assertNull(gattWriteType(Characteristic.PROPERTY_READ or Characteristic.PROPERTY_NOTIFY, media))
+            assertEquals(Characteristic.WRITE_TYPE_DEFAULT, gattWriteType(Characteristic.PROPERTY_WRITE, media))
+            assertEquals(Characteristic.WRITE_TYPE_NO_RESPONSE, gattWriteType(Characteristic.PROPERTY_WRITE_NO_RESPONSE, media))
+        }
+        assertEquals(Characteristic.WRITE_TYPE_DEFAULT, gattWriteType(both, false))
+        assertEquals(Characteristic.WRITE_TYPE_NO_RESPONSE, gattWriteType(both, true))
+    }
+
+    @Test
+    fun oldNotificationVolumeDoesNotUndoPhoneChangesOrBlockFreshCommands() {
+        val link = readyLink()
+        val data = baseline.copyOf().apply { this[0] = 5 }
+        assertTrue(requireNotNull(link.notification(data)).volumeChanged)
+        link.controls.syncAuthoritativeVolume(7)
+        assertNull(link.notification(data))
+        data[8]++
+        val next = requireNotNull(link.notification(data))
+        assertTrue(next.musicNext)
+        assertFalse(next.volumeChanged)
+        data[0] = 6
+        assertTrue(requireNotNull(link.notification(data)).volumeChanged)
     }
 
     @Test

@@ -59,7 +59,6 @@ internal class ControlCapture {
         samples.clear()
         start = now
         recording = true
-        previous?.let { samples.add(ControlSample(0, true, it.packet)) }
     }
 
     fun stop(): String {
@@ -70,11 +69,14 @@ internal class ControlCapture {
     fun observe(now: Long, packet: ByteArray, baseline: Boolean, event: HandlebarEvent?): ControlReading {
         val sample = ControlSample(if (recording) now - start else 0L, baseline, packet.copyOf())
         val reading = ControlReading(sample, previous, event)
-        if (packet.size >= PulsarProtocol.MIN_CONTROL_BYTES) previous = sample
+        if (packet.size < PulsarProtocol.MIN_CONTROL_BYTES) return reading
         if (recording) {
+            // Seed a mid-ride replay only when the first fresh update arrives.
+            if (samples.isEmpty() && !baseline) previous?.let { samples.add(ControlSample(0, true, it.packet)) }
             samples.add(sample)
             if (count >= LIMIT) recording = false
         }
+        previous = sample
         return reading
     }
 

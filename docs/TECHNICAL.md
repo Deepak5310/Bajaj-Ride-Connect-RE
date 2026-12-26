@@ -49,11 +49,12 @@ Keep the signing key backed up and use the same key for future updates.
   survive restarts.
 - The 12-second collapse timer stops during touch, seeking, settings and diagnostics.
   **Keep HUD open** in Ride settings disables the timer. The capsule briefly
-  shows track changes, link status, volume and a low battery alert at or below
-  15% while unplugged.
+  shows track changes, link status and volume. At or below 15% while unplugged,
+  a battery warning takes priority for three seconds in the dock header or capsule.
 - The equalizer animates while visible during playback. The one-second
   ticker runs while the timeline is visible or the cluster is linked. Reopening
-  the dock refreshes elapsed time. Duplicate media frames within one second share a write.
+  the dock refreshes elapsed time. The timeline accepts seeks only when the player
+  supports seeking and reports a positive duration. Duplicate media frames within one second share a write.
 - The playing Android session takes priority, followed by the current session
   and then the first available session. On loss of an established link the app
   sends Pause immediately. Bluetooth can take time to detect the loss. Initial
@@ -96,7 +97,8 @@ at the cap. A successful link or a manual retry resets the delay.
 
 1. Connect over BLE and request MTU 247. The media frame plus ATT header requires
    at least 108 bytes. One read-only setup negotiated 146.
-2. Discover the service and all three characteristics. Controls must be readable.
+2. Discover the service and all three characteristics. Telemetry and media must
+   each support writes with or without a response. Controls must be readable.
    If they support notifications, enable them through the CCCD
    (`00002902-0000-1000-8000-00805f9b34fb`).
 3. Read the baseline before marking the link ready. Ignore samples shorter than
@@ -159,6 +161,8 @@ even at the last bar. Use Android's volume control to mute on this profile.
 
 #### Volume
 
+Both notifications and polling require a change in the cluster's volume nibble.
+A repeated level cannot undo a phone volume change, even when a media counter advances.
 Android supplies the actual stream range. The app rounds between
 that range and the cluster's ten steps. Fast taps can coalesce between reads.
 On one 15-step stream, five decreases from 9/10 produced 14, 12, 11, 9, 8 and
@@ -169,7 +173,7 @@ Other profiles can mute from level 1 after a downward step. The app waits
 #### Track changes
 
 Handlebar skips require 2.8 seconds between commands in the
-same direction and 4 seconds when changing direction. For a seekable track at
+same direction and 500 ms when changing direction. For a seekable track at
 0:05 or later, Down seeks to zero. Another Down in the opening five seconds
 selects Previous after a 500 ms duplicate guard. Players without seeking support
 receive Previous directly. HUD taps bypass these guards. HUD Previous always
@@ -188,8 +192,9 @@ a restart. Bike control packets still update the decoder. Actions from the handl
 including volume and HUD dismissal, are blocked. Touch controls, battery sync and media updates still work.
 
 - **Record** starts a fresh capture. Press one switch at a time. Note which button you pressed,
-  its duration and the cluster screen. **Save** keeps the latest nonempty capture privately
-  on the device. Recording stops at 256 frames. Saving replaces the previous capture.
+  its duration and the cluster screen. **Save** keeps the capture privately on
+  the device. With no new valid packets, the previous recording stays intact.
+  Recording stops at 256 frames.
 - **Replay** steps through the saved bytes using an independent decoder. With no recording,
   **Demo** shows synthetic packets. Neither sends commands. Real bike presses still work
   during replay unless Monitor only is enabled.

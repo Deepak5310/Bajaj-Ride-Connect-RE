@@ -216,14 +216,14 @@ private fun TransportControls(playing: Boolean, onPlayPause: () -> Unit, onPrevi
 @Composable
 private fun Timeline(track: MediaTrackInfo, positionSeconds: () -> Int, onSeek: (Float) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val canSeek = track.durationSec > 0
-    var isDragging by remember { mutableStateOf(false) }
+    val canSeek = track.canSeek
+    var isDragging by remember(canSeek) { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
     // Read the one-second clock only here. The dock, artwork and pill depend on metadata.
     val seconds = if (isDragging) (dragProgress * track.durationSec).roundToInt() else positionSeconds()
     val position = when {
         isDragging -> dragProgress
-        canSeek -> (seconds.toFloat() / track.durationSec).coerceIn(0f, 1f)
+        track.durationSec > 0 -> (seconds.toFloat() / track.durationSec).coerceIn(0f, 1f)
         else -> 0f
     }
     val label = stringResource(R.string.media_seek)
@@ -272,10 +272,10 @@ private fun Timeline(track: MediaTrackInfo, positionSeconds: () -> Int, onSeek: 
             val start = Offset(stroke / 2, center.y)
             val end = Offset(size.width - stroke / 2, center.y)
             drawLine(colors.outline, start, end, stroke, StrokeCap.Round)
-            if (canSeek) {
+            if (track.durationSec > 0) {
                 val thumb = Offset(start.x + (end.x - start.x) * position, center.y)
-                drawLine(colors.primary, start, thumb, stroke, StrokeCap.Round)
-                drawCircle(colors.primary, (if (isDragging) 6.dp else 4.dp).toPx(), thumb)
+                drawLine(if (canSeek) colors.primary else colors.onSurfaceVariant, start, thumb, stroke, StrokeCap.Round)
+                if (canSeek) drawCircle(colors.primary, (if (isDragging) 6.dp else 4.dp).toPx(), thumb)
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

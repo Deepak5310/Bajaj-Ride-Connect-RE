@@ -233,13 +233,12 @@ class PulsarProtocolTest {
         // MediaStateListener rejects the pulse and calls syncAuthoritativeVolume(3)
         decoder.syncAuthoritativeVolume(3)
 
-        // Rider later intentionally steps down to 0
-        val realMutePacket = baseline.clone()
-        realMutePacket[0] = 0x00
-        val realMuteResult = decoder.decode(realMutePacket)
-        assertNotNull("Intentional mute to 0 must be parsed after authoritative resync", realMuteResult)
-        assertTrue(realMuteResult!!.volumeChanged)
-        assertEquals(0, realMuteResult.volumeLevel)
+        assertNull(decoder.decode(pulsePacket))
+        val lastBar = baseline.clone().apply { this[0] = 1 }
+        assertTrue(requireNotNull(decoder.decode(lastBar)).volumeChanged)
+        val mute = requireNotNull(decoder.decode(pulsePacket))
+        assertTrue(mute.volumeChanged)
+        assertEquals(0, mute.volumeLevel)
     }
 
     @Test

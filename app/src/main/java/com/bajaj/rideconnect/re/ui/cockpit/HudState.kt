@@ -25,6 +25,12 @@ internal class HudState(private val prefs: SharedPreferences? = null) {
     var pinned by mutableStateOf(prefs?.getBoolean(PINNED, false) == true)
         private set
     var notice by mutableStateOf<PillNotice?>(null)
+        private set
+
+    fun showNotice(value: PillNotice?) {
+        if (notice is PillNotice.Battery && value != null && value !is PillNotice.Battery) return
+        notice = value
+    }
 
     fun collapse(value: Boolean) {
         if (value == collapsed) return

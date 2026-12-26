@@ -106,7 +106,7 @@ internal class GattSession(
 
     fun notification(data: ByteArray): PulsarProtocol.HandlebarEvent? {
         if (!ready) return null
-        val event = controls.decode(data, polled = polling)
+        val event = controls.decode(data)
         if (polling && event == null) return null
         monitor?.observe(data, baseline = false, event = event)
         if (monitor?.monitorOnly == true || event == null || !event.hasAction()) return null

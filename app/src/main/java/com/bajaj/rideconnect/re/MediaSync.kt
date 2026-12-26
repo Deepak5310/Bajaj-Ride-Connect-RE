@@ -72,12 +72,7 @@ internal class TrackSkips(private val next: () -> Unit, private val previous: ()
 
     fun dispatch(forward: Boolean, now: Long, seekablePositionMs: Long? = null) {
         val last = lastSkip
-        // After restarting, allow a deliberate second down hold through the normal skip guard.
-        val quietPeriod = when {
-            lastForward != forward -> 4_000L
-            restarted -> 500L
-            else -> 2_800L
-        }
+        val quietPeriod = if (lastForward != forward || restarted) 500L else 2_800L
         if (last != null && now - last < quietPeriod) return
         lastForward = forward
         lastSkip = now

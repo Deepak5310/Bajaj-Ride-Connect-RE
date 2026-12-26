@@ -91,7 +91,7 @@ class MediaSyncTest {
         val received = listOf(0, 5, 0, 4, 0, 3, 0, 2, 0, 1, 0, 1, 0)
         received.forEachIndexed { index, raw ->
             frame[0] = raw.toByte()
-            val event = decoder.decode(frame, polled = true)
+            val event = decoder.decode(frame)
             if (event?.volumeChanged == true) {
                 press(event.volumeLevel, index * 240L)
                 decoder.syncAuthoritativeVolume(volume.level)
@@ -166,13 +166,25 @@ class MediaSyncTest {
         skips.dispatch(forward = false, now = 5_120)
         assertEquals(listOf("previous"), commands)
         skips.dispatch(forward = false, now = 7_799)
-        skips.dispatch(forward = true, now = 8_999)
         assertEquals(listOf("previous"), commands)
-        skips.dispatch(forward = true, now = 9_000)
-        skips.dispatch(forward = true, now = 11_800)
+        skips.dispatch(forward = false, now = 7_800)
+        skips.dispatch(forward = true, now = 8_299)
+        assertEquals(listOf("previous", "previous"), commands)
+        skips.dispatch(forward = true, now = 8_300)
         skips.reset()
-        skips.dispatch(forward = false, now = 11_900)
-        assertEquals(listOf("previous", "next", "next", "previous"), commands)
+        skips.dispatch(forward = false, now = 8_400)
+        assertEquals(listOf("previous", "previous", "next", "previous"), commands)
+    }
+
+    @Test
+    fun recordedDirectionChangeSurvivesTheSkipGuard() {
+        val commands = mutableListOf<String>()
+        val skips = TrackSkips({ commands.add("next") }, { commands.add("previous") }) { commands.add("restart") }
+        skips.dispatch(false, 188_568L, 60_000L)
+        skips.dispatch(false, 192_237L, 3_669L)
+        skips.dispatch(true, 195_867L)
+        skips.dispatch(true, 201_889L)
+        assertEquals(listOf("restart", "previous", "next", "next"), commands)
     }
 
     @Test

@@ -30,6 +30,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
+internal fun gattWriteType(properties: Int, preferNoResponse: Boolean): Int? {
+    val noResponse = properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0
+    val acknowledged = properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0
+    return when {
+        noResponse && (preferNoResponse || !acknowledged) -> BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        acknowledged -> BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        else -> null
+    }
+}
+
 enum class LinkPhase(val label: Int) {
     OFF(R.string.status_off),
     STANDBY(R.string.status_standby),
@@ -410,14 +420,7 @@ class PulsarBleManager(context: Context) {
         val gatt = bluetoothGatt ?: return false
         return hasConnectPermission() && try {
             val characteristic = gatt.getService(SERVICE_UUID)?.getCharacteristic(uuid) ?: return false
-            val properties = characteristic.properties
-            val noResponse = properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE != 0
-            val acknowledged = properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0
-            val writeType = if (noResponse && (uuid == CHAR_MEDIA_UUID || !acknowledged)) {
-                BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-            } else {
-                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-            }
+            val writeType = gattWriteType(characteristic.properties, uuid == CHAR_MEDIA_UUID) ?: return false
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val status = gatt.writeCharacteristic(characteristic, data, writeType)
                 status == BluetoothStatusCodes.SUCCESS
@@ -470,8 +473,10 @@ class PulsarBleManager(context: Context) {
             val flags = controls?.properties ?: 0
             val readable = flags and BluetoothGattCharacteristic.PROPERTY_READ != 0
             val notify = flags and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0
+            val telemetry = service?.getCharacteristic(CHAR_TELEMETRY_UUID)?.properties ?: 0
+            val media = service?.getCharacteristic(CHAR_MEDIA_UUID)?.properties ?: 0
             val valid = status == BluetoothGatt.GATT_SUCCESS && readable &&
-                service?.getCharacteristic(CHAR_TELEMETRY_UUID) != null && service.getCharacteristic(CHAR_MEDIA_UUID) != null
+                gattWriteType(telemetry, preferNoResponse = false) != null && gattWriteType(media, preferNoResponse = true) != null
             Log.i(TAG, "OTC profile valid=$valid controlFlags=$flags")
             if (valid) controlChannel = controls
             link.discovered(valid, poll = !notify)

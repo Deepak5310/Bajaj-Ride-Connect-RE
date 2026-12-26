@@ -90,10 +90,13 @@ data class MediaTrackInfo(
     val isPlaying: Boolean = false,
     val totalDuration: String = "0:00",
     val durationSec: Int = 0,
+    val seekSupported: Boolean = false,
     val source: String = "",
     val albumArt: Bitmap? = null,
     val hasPermission: Boolean = true
-)
+) {
+    val canSeek: Boolean get() = seekSupported && durationSec > 0
+}
 
 private enum class DockPage { MUSIC, SETTINGS, DIAGNOSTICS }
 
@@ -129,7 +132,7 @@ internal fun CockpitHud(
     LaunchedEffect(notice) {
         if (notice != null) {
             delay(notice.duration)
-            if (hud.notice === notice) hud.notice = null
+            if (hud.notice === notice) hud.showNotice(null)
         }
     }
 
@@ -137,7 +140,7 @@ internal fun CockpitHud(
     LaunchedEffect(mediaInfo.title, mediaInfo.artist, mediaInfo.isPlaying) {
         if (mediaInfo.isPlaying && mediaInfo.title.isNotBlank()) {
             val current = mediaInfo.title to mediaInfo.artist
-            if (!showDock && previousTrack != null && previousTrack != current) { hud.notice = PillNotice.Track(current.first) }
+            if (!showDock && previousTrack != null && previousTrack != current) { hud.showNotice(PillNotice.Track(current.first)) }
             previousTrack = current
         }
     }
@@ -227,7 +230,14 @@ private fun DockHeader(hud: HudState, page: DockPage, monitor: ControlMonitor?, 
         else -> R.string.app_name
     }
     Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
-        BoxWithConstraints(Modifier.weight(1f).padding(start = 4.dp)) {
+        val battery = hud.notice as? PillNotice.Battery
+        val heading = Modifier.weight(1f).padding(start = 4.dp)
+        if (battery != null) {
+            Row(heading, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(FeatherIcons.Battery, null, Modifier.size(18.dp), tint = colors.error)
+                Text(stringResource(R.string.pill_battery, battery.percent), style = type.labelLarge, color = colors.error)
+            }
+        } else BoxWithConstraints(heading) {
             val compact = maxWidth < 100.dp
             val showMark = music && !monitorOnly
             val titleStyle = when {
@@ -428,7 +438,7 @@ private fun CockpitHudLandscapePreview() {
         CockpitHud(
             modifier = Modifier.fillMaxWidth(0.30f),
             connection = BleConnectionState(LinkPhase.LINKED),
-            mediaInfo = MediaTrackInfo(title = "Night drive", artist = "City radio", isPlaying = true, totalDuration = "3:20", durationSec = 200),
+            mediaInfo = MediaTrackInfo(title = "Night drive", artist = "City radio", isPlaying = true, totalDuration = "3:20", durationSec = 200, seekSupported = true),
             positionSeconds = { 90 }
         )
     }

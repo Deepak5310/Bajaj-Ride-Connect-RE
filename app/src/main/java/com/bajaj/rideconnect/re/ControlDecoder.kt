@@ -11,18 +11,20 @@ internal class ControlDecoder {
 
     fun syncAuthoritativeVolume(vol: Int) { lastVolumeNibble = vol }
 
-    fun decode(data: ByteArray, polled: Boolean = false): HandlebarEvent? {
+    fun decode(data: ByteArray): HandlebarEvent? {
         if (data.size < PulsarProtocol.MIN_CONTROL_BYTES) return null
 
         val previous = lastRawPacket
-        val volNibble = data[0].toInt() and 0x0F
-        // A polled value can lag behind Android volume even while other counters advance.
-        val volumeChanged = volNibble != lastVolumeNibble && (!polled || previous == null || (previous[0].toInt() and 0x0F) != volNibble)
-        if (!volumeChanged && previous != null && previous.contentEquals(data)) return null
-
-        if (!polled || volumeChanged || previous == null) lastVolumeNibble = volNibble
+        if (previous != null && previous.contentEquals(data)) return null
         lastRawPacket = data.clone()
-        if (previous == null) return null
+        val volNibble = data[0].toInt() and 0x0F
+        if (previous == null) {
+            lastVolumeNibble = volNibble
+            return null
+        }
+        // Both reads and notifications can repeat an old level after a phone volume change.
+        val volumeChanged = volNibble != lastVolumeNibble && volNibble != (previous[0].toInt() and 0x0F)
+        if (volumeChanged) lastVolumeNibble = volNibble
 
         // Switch frames toggle media bits on each press and return volume to zero on release.
         val switches = data.isSwitchFrame()

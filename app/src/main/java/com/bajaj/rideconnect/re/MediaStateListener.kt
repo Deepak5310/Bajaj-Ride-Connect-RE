@@ -23,6 +23,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+private val PlaybackState?.supportsSeeking: Boolean
+    get() = this != null && actions and PlaybackState.ACTION_SEEK_TO != 0L
+
 class MediaStateListener internal constructor(context: Context, private val settings: RideSettings) {
 
     private val context: Context = context.applicationContext
@@ -242,6 +245,7 @@ class MediaStateListener internal constructor(context: Context, private val sett
             isPlaying = playback?.state == PlaybackState.STATE_PLAYING,
             totalDuration = if (durationSec > 0) formatSeconds(durationSec) else context.getString(R.string.media_time_unknown),
             durationSec = durationSec,
+            seekSupported = playback.supportsSeeking,
             source = formatSourceLabel(context, controller.packageName),
             albumArt = metadata?.artwork()
         )
@@ -253,7 +257,10 @@ class MediaStateListener internal constructor(context: Context, private val sett
         if (activeController == null) return
         val info = _mediaTrackInfo.value
         val playing = state?.state == PlaybackState.STATE_PLAYING
-        if (playing != info.isPlaying) _mediaTrackInfo.value = info.copy(isPlaying = playing)
+        val seekSupported = state.supportsSeeking
+        if (playing != info.isPlaying || seekSupported != info.seekSupported) {
+            _mediaTrackInfo.value = info.copy(isPlaying = playing, seekSupported = seekSupported)
+        }
         positionSeconds = clampedSeconds(calculateCurrentPositionMs(state))
         val playback = when {
             playing -> 2
@@ -327,7 +334,7 @@ class MediaStateListener internal constructor(context: Context, private val sett
 
     private fun MediaController.seekablePositionMs(): Long? {
         val state = playbackState ?: return null
-        if (state.actions and PlaybackState.ACTION_SEEK_TO == 0L) return null
+        if (!state.supportsSeeking) return null
         return calculateCurrentPositionMs(state)
     }
 
@@ -341,22 +348,21 @@ class MediaStateListener internal constructor(context: Context, private val sett
     }
 
     private fun seekTo(positionMs: Long) {
+        val controller = activeController ?: return
+        if (!controller.playbackState.supportsSeeking) return
         ridePlayback.cancelResume()
-        val controller = resolveActiveController()
-        if (controller != null) {
-            try {
-                controller.transportControls.seekTo(positionMs)
-                positionSeconds = clampedSeconds(positionMs)
-            } catch (e: Exception) {
-                Log.w(TAG, "TransportControls seekTo failed: ${e.message}")
-            }
+        try {
+            controller.transportControls.seekTo(positionMs)
+            positionSeconds = clampedSeconds(positionMs)
+        } catch (e: Exception) {
+            Log.w(TAG, "TransportControls seekTo failed: ${e.message}")
         }
         scheduleMetadataRefresh()
     }
 
     fun seekToRatio(fraction: Float) {
-        val durationSec = _mediaTrackInfo.value.durationSec
-        if (durationSec > 0) { seekTo((fraction.coerceIn(0f, 1f) * (durationSec * 1_000L)).toLong()) }
+        val track = _mediaTrackInfo.value
+        if (track.canSeek) seekTo((fraction.coerceIn(0f, 1f) * (track.durationSec * 1_000L)).toLong())
     }
 
     private fun sendGlobalMediaKey(keyCode: Int) {

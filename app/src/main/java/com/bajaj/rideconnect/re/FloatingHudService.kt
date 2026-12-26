@@ -90,7 +90,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         startInForeground()
         mediaStateListener = MediaStateListener(this, rideSettings)
         isExpanded = !hud.collapsed && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        deviceStateMonitor = DeviceStateMonitor(this, bleManager, mediaStateListener) { hud.notice = PillNotice.Battery(it) }
+        deviceStateMonitor = DeviceStateMonitor(this, bleManager, mediaStateListener) { hud.showNotice(PillNotice.Battery(it)) }
 
         bleManager.onControlAck = deviceStateMonitor::triggerImmediateUpdate
         bleManager.handlebarListener = { ev ->
@@ -104,7 +104,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         mediaStateListener.onVolumeSync = { level, changed ->
             bleManager.syncVolume(level)
             if (changed) {
-                hud.notice = PillNotice.Volume(level)
+                hud.showNotice(PillNotice.Volume(level))
                 deviceStateMonitor.triggerImmediateUpdate()
             }
         }
@@ -115,7 +115,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 val linked = state.isConnected
                 val sender = if (linked) ClusterMedia(bleManager::sendMedia) else null
                 if (!mediaStateListener.setCluster(sender)) return@collect
-                hud.notice = PillNotice.Link(linked)
+                hud.showNotice(PillNotice.Link(linked))
                 deviceStateMonitor.triggerImmediateUpdate()
                 if (rideSettings[RideOption.VIBRATION]) signalLink(linked)
             }
