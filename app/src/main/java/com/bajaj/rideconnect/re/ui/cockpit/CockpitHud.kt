@@ -72,14 +72,14 @@ import compose.icons.feathericons.Anchor
 import compose.icons.feathericons.ArrowLeft
 import compose.icons.feathericons.Battery
 import compose.icons.feathericons.Bluetooth
-import compose.icons.feathericons.Clock
-import compose.icons.feathericons.Music
-import compose.icons.feathericons.Volume2
-import compose.icons.feathericons.VolumeX
 import compose.icons.feathericons.ChevronLeft
 import compose.icons.feathericons.ChevronRight
+import compose.icons.feathericons.Clock
+import compose.icons.feathericons.Music
 import compose.icons.feathericons.Power
 import compose.icons.feathericons.Settings
+import compose.icons.feathericons.Volume2
+import compose.icons.feathericons.VolumeX
 import compose.icons.feathericons.X
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
@@ -126,6 +126,7 @@ internal fun CockpitHud(
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val rotateToastText = stringResource(R.string.toast_rotate_landscape)
     val showDock = isLandscape && !hud.collapsed
+
     val notice = hud.notice
     LaunchedEffect(notice) {
         if (notice != null) {
@@ -133,20 +134,18 @@ internal fun CockpitHud(
             if (hud.notice === notice) hud.notice = null
         }
     }
+
     var previousTrack by remember { mutableStateOf<Pair<String, String>?>(null) }
     LaunchedEffect(mediaInfo.title, mediaInfo.artist, mediaInfo.isPlaying) {
         if (mediaInfo.isPlaying && mediaInfo.title.isNotBlank()) {
             val current = mediaInfo.title to mediaInfo.artist
-            if (!showDock && previousTrack != null && previousTrack != current) {
-                hud.notice = PillNotice.Track(current.first)
-            }
+            if (!showDock && previousTrack != null && previousTrack != current) { hud.notice = PillNotice.Track(current.first) }
             previousTrack = current
         }
     }
 
-    LaunchedEffect(showDock) {
-        onExpandedChanged(showDock)
-    }
+    LaunchedEffect(showDock) { onExpandedChanged(showDock) }
+
     AnimatedContent(
         targetState = showDock,
         modifier = modifier,
@@ -158,16 +157,18 @@ internal fun CockpitHud(
             var page by remember { mutableStateOf(DockPage.MUSIC) }
             var touching by remember { mutableStateOf(false) }
             var interactions by remember { mutableIntStateOf(0) }
+
             if (showDock && !hud.pinned && page == DockPage.MUSIC && !touching) {
                 LaunchedEffect(interactions) {
                     delay(12.seconds)
                     hud.collapse(true)
                 }
             }
+
             Column(
                 Modifier.fillMaxSize()
                     .pointerInput(Unit) {
-                        // Observe before children consume taps, scrubbing or scrolls.
+                        // Reset the timer even when a child consumes the gesture.
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                             touching = true
@@ -181,36 +182,24 @@ internal fun CockpitHud(
                             }
                         }
                     }
-                    .clip(RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp))
-                    .background(MaterialTheme.colorScheme.background)
-                    .statusBarsPadding()
-                    .padding(horizontal = 10.dp)
+                    .clip(RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp)).background(MaterialTheme.colorScheme.background)
+                    .statusBarsPadding().padding(horizontal = 10.dp)
             ) {
-                DockHeader(
-                    hud = hud,
-                    page = page,
-                    monitor = monitor,
-                    onSettings = {
-                        page = if (page == DockPage.SETTINGS) DockPage.MUSIC else DockPage.SETTINGS
-                    }
-                )
+                DockHeader(hud, page, monitor) { page = if (page == DockPage.SETTINGS) DockPage.MUSIC else DockPage.SETTINGS }
                 Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp))) {
-                    if (page == DockPage.DIAGNOSTICS && monitor != null) {
-                        monitor.Panel()
-                    } else if (page == DockPage.SETTINGS) {
-                        RideSettingsPanel(
+                    when (page) {
+                        DockPage.DIAGNOSTICS if monitor != null -> monitor.Panel()
+                        DockPage.SETTINGS -> RideSettingsPanel(
                             optionEnabled, onRideOptionChange,
                             onDiagnostics = monitor?.let { { page = DockPage.DIAGNOSTICS } }
                         )
-                    } else {
-                        DisposableEffect(onTimelineVisible) {
-                            onTimelineVisible(true)
-                            onDispose { onTimelineVisible(false) }
+                        else -> {
+                            DisposableEffect(onTimelineVisible) {
+                                onTimelineVisible(true)
+                                onDispose { onTimelineVisible(false) }
+                            }
+                            MediaPlayer(mediaInfo, positionSeconds, onPlayPauseToggle, onSkipPrevious, onSkipNext, onSeek, onRequestNotificationPermission)
                         }
-                        MediaPlayer(
-                            mediaInfo, positionSeconds, onPlayPauseToggle, onSkipPrevious, onSkipNext, onSeek,
-                            onRequestNotificationPermission
-                        )
                     }
                 }
                 BikeControls(connection, onBikeClick, onExitApp)
@@ -228,26 +217,17 @@ internal fun CockpitHud(
 }
 
 @Composable
-private fun DockHeader(
-    hud: HudState, page: DockPage, monitor: ControlMonitor?, onSettings: () -> Unit
-) {
+private fun DockHeader(hud: HudState, page: DockPage, monitor: ControlMonitor?, onSettings: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
     val monitorOnly = monitor?.monitorOnly == true
     val music = page == DockPage.MUSIC
-    Row(
-        Modifier.fillMaxWidth().height(54.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
         BoxWithConstraints(Modifier.weight(1f).padding(start = 4.dp)) {
             val compact = maxWidth < 100.dp
             val showMark = music && !monitorOnly && !compact
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (showMark) {
-                    Icon(painterResource(R.drawable.ic_hud_mark), null, Modifier.size(22.dp), tint = Color.Unspecified)
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (showMark) { Icon(painterResource(R.drawable.ic_hud_mark), null, Modifier.size(22.dp), tint = Color.Unspecified) }
                 Text(
                     stringResource(
                         when {
@@ -257,7 +237,7 @@ private fun DockHeader(
                             else -> R.string.app_name
                         }
                     ),
-                    style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
+                    style = if (compact) type.labelLarge else type.titleMedium,
                     color = if (monitorOnly) colors.primary else colors.onBackground,
                     maxLines = 2
                 )
@@ -282,13 +262,14 @@ private fun DockHeader(
             }
         }
         IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
+            val label = if (page == DockPage.SETTINGS) R.string.show_media else R.string.ride_settings
             Icon(
                 when (page) {
                     DockPage.MUSIC -> FeatherIcons.Settings
                     DockPage.SETTINGS -> FeatherIcons.X
                     DockPage.DIAGNOSTICS -> FeatherIcons.ArrowLeft
                 },
-                stringResource(if (page == DockPage.SETTINGS) R.string.show_media else R.string.ride_settings),
+                stringResource(label),
                 Modifier.size(20.dp),
                 tint = if (music) colors.onSurfaceVariant else colors.primary
             )
@@ -320,6 +301,7 @@ private fun BikeControls(connection: BleConnectionState, onBikeClick: () -> Unit
             confirm = false
         }
     }
+
     Row(Modifier.fillMaxWidth().height(62.dp), verticalAlignment = Alignment.CenterVertically) {
         if (confirm) {
             Surface(
@@ -329,30 +311,23 @@ private fun BikeControls(connection: BleConnectionState, onBikeClick: () -> Unit
                 color = colors.errorContainer,
                 contentColor = colors.onErrorContainer
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
                     Icon(FeatherIcons.Power, null, Modifier.size(18.dp))
                     Text(stringResource(R.string.action_confirm_exit), style = MaterialTheme.typography.labelLarge)
                 }
             }
         } else {
             val accent = if (connection.isConnected) colors.secondary else colors.primary
+            val active = connection.isConnected || connection.busy
             Row(
                 Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(16.dp))
                     .clickable(onClick = onBikeClick).padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    Modifier.size(34.dp).background(accent.copy(alpha = 0.12f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(Modifier.size(34.dp).background(accent.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
                     Icon(FeatherIcons.Bluetooth, null, Modifier.size(18.dp), tint = accent)
-                    if (connection.busy) {
-                        CircularProgressIndicator(Modifier.fillMaxSize(), color = accent, strokeWidth = 2.dp)
-                    }
+                    if (connection.busy) { CircularProgressIndicator(Modifier.fillMaxSize(), color = accent, strokeWidth = 2.dp) }
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -362,7 +337,7 @@ private fun BikeControls(connection: BleConnectionState, onBikeClick: () -> Unit
                     Text(
                         stringResource(connection.phase.label),
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (connection.isConnected || connection.busy) accent else colors.onSurfaceVariant,
+                        color = if (active) accent else colors.onSurfaceVariant,
                         maxLines = 1,
                         modifier = Modifier.basicMarquee()
                     )
@@ -396,8 +371,11 @@ private fun EdgeTab(
         is PillNotice.Track -> notice.title
         is PillNotice.Battery -> stringResource(R.string.pill_battery, notice.percent)
         is PillNotice.Link -> stringResource(
-            if (notice.connected) R.string.status_linked else if (connection.phase == LinkPhase.OFF)
-                R.string.status_off else R.string.pill_reconnecting
+            when {
+                notice.connected -> R.string.status_linked
+                connection.phase == LinkPhase.OFF -> R.string.status_off
+                else -> R.string.pill_reconnecting
+            }
         )
         null -> when {
             playing -> track.title
@@ -410,11 +388,7 @@ private fun EdgeTab(
         shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
         color = colors.background,
         modifier = Modifier.height(PillPosition.HEIGHT_DP.dp)
-            .draggable(
-                state = rememberDraggableState(onDrag),
-                orientation = Orientation.Vertical,
-                onDragStopped = { onDragEnd() }
-            )
+            .draggable(state = rememberDraggableState(onDrag), orientation = Orientation.Vertical, onDragStopped = { onDragEnd() })
             .semantics {
                 contentDescription = description
                 stateDescription = label
@@ -445,10 +419,8 @@ private fun EdgeTab(
             if (notice is PillNotice.Volume) {
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     repeat(10) { index ->
-                        Box(
-                            Modifier.size(width = 4.dp, height = 14.dp)
-                                .background(if (index < notice.level) accent else colors.outline, CircleShape)
-                        )
+                        val color = if (index < notice.level) accent else colors.outline
+                        Box(Modifier.size(width = 4.dp, height = 14.dp).background(color, CircleShape))
                     }
                 }
             }
@@ -475,10 +447,7 @@ private fun CockpitHudLandscapePreview() {
         CockpitHud(
             modifier = Modifier.fillMaxWidth(0.30f),
             connection = BleConnectionState(LinkPhase.LINKED),
-            mediaInfo = MediaTrackInfo(
-                title = "Night drive", artist = "City radio", isPlaying = true,
-                totalDuration = "3:20", durationSec = 200
-            ),
+            mediaInfo = MediaTrackInfo(title = "Night drive", artist = "City radio", isPlaying = true, totalDuration = "3:20", durationSec = 200),
             positionSeconds = { 90 }
         )
     }
@@ -486,6 +455,4 @@ private fun CockpitHudLandscapePreview() {
 
 @Preview(name = "Portrait tab", widthDp = 360, heightDp = 780)
 @Composable
-private fun CockpitHudPortraitPreview() {
-    MyPulsarTheme { CockpitHud(connection = BleConnectionState(LinkPhase.LINKED)) }
-}
+private fun CockpitHudPortraitPreview() { MyPulsarTheme { CockpitHud(connection = BleConnectionState(LinkPhase.LINKED)) } }

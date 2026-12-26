@@ -28,22 +28,14 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.ChevronRight
 
 @Composable
-internal fun RideSettingsPanel(
-    enabled: (RideOption) -> Boolean,
-    onChange: (RideOption, Boolean) -> Unit,
-    onDiagnostics: (() -> Unit)?
-) {
+internal fun RideSettingsPanel(enabled: (RideOption) -> Boolean, onChange: (RideOption, Boolean) -> Unit, onDiagnostics: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
-    Column(
-        Modifier.fillMaxSize().background(colors.surface).verticalScroll(rememberScrollState())
-            .padding(vertical = 6.dp)
-    ) {
+    Column(Modifier.fillMaxSize().background(colors.surface).verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
         for (option in RideOption.entries) {
             val checked = enabled(option)
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 54.dp)
-                    .toggleable(checked, role = Role.Switch) { onChange(option, it) }
+                Modifier.fillMaxWidth().heightIn(min = 54.dp).toggleable(checked, role = Role.Switch) { onChange(option, it) }
                     .padding(horizontal = 12.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -61,14 +53,10 @@ internal fun RideSettingsPanel(
         )
         if (onDiagnostics != null) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onDiagnostics)
-                    .padding(horizontal = 12.dp),
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onDiagnostics).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    stringResource(R.string.controls_title), Modifier.weight(1f),
-                    style = type.labelLarge, color = colors.primary
-                )
+                Text(stringResource(R.string.controls_title), Modifier.weight(1f), style = type.labelLarge, color = colors.primary)
                 Icon(FeatherIcons.ChevronRight, null, tint = colors.primary)
             }
         }

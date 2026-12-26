@@ -9,6 +9,8 @@ internal enum class RideOption(val label: Int, val hint: Int, val default: Boole
     VIBRATION(R.string.ride_vibration, R.string.ride_vibration_hint, true)
 }
 
+private val rideOptionKeys: Set<String> = RideOption.entries.mapTo(mutableSetOf()) { it.name }
+
 internal class RideSettings(context: Context) {
     private val prefs = context.getSharedPreferences("ride", Context.MODE_PRIVATE)
     private val values = mutableStateMapOf<RideOption, Boolean>().apply {
@@ -16,8 +18,8 @@ internal class RideSettings(context: Context) {
     }
 
     init {
-        // This file only stores ride switches. Drop retired options and their data on upgrade.
-        val obsolete = prefs.all.keys - RideOption.entries.map { it.name }
+        // This preferences file is reserved for ride options.
+        val obsolete = prefs.all.keys - rideOptionKeys
         if (obsolete.isNotEmpty()) prefs.edit { obsolete.forEach { remove(it) } }
     }
 

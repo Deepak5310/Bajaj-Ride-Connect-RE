@@ -16,11 +16,13 @@ import android.os.IBinder
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
+import android.util.Log
 import android.view.Display
 import android.view.Gravity
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ComposeView
@@ -31,9 +33,9 @@ import androidx.core.content.edit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistry
@@ -65,11 +67,13 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private val windowManager by lazy { overlayContext.getSystemService(WindowManager::class.java) }
     private var composeView: ComposeView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
+
     private val rideSettings by lazy { RideSettings(this) }
     private val hudPrefs by lazy { getSharedPreferences("hud", MODE_PRIVATE) }
     private val pill by lazy { PillPosition(hudPrefs.getFloat(PILL_POSITION, 0.5f)) }
     private val hud by lazy { HudState(hudPrefs) }
-    private var isExpanded: Boolean = true
+    private var isExpanded = true
+
     private lateinit var mediaStateListener: MediaStateListener
     private lateinit var bleManager: PulsarBleManager
     private lateinit var deviceStateMonitor: DeviceStateMonitor
@@ -86,9 +90,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         startInForeground()
         mediaStateListener = MediaStateListener(this, rideSettings)
         isExpanded = !hud.collapsed && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        deviceStateMonitor = DeviceStateMonitor(this, bleManager, mediaStateListener) {
-            hud.notice = PillNotice.Battery(it)
-        }
+        deviceStateMonitor = DeviceStateMonitor(this, bleManager, mediaStateListener) { hud.notice = PillNotice.Battery(it) }
 
         bleManager.onControlAck = deviceStateMonitor::triggerImmediateUpdate
         bleManager.handlebarListener = { ev ->
@@ -136,60 +138,46 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP_SERVICE) {
-            Toast.makeText(
-                this, getString(R.string.toast_service_stopped), Toast.LENGTH_SHORT
-            ).show()
-            stopSelf()
+            stopHud()
             return START_NOT_STICKY
         }
         if (!ensureOverlay()) return START_NOT_STICKY
         mediaStateListener.refreshMediaSessions()
-        if (bleManager.connectionState.value.phase != LinkPhase.RETRY) {
-            bleManager.startScanOrConnect()
-        }
+        if (bleManager.connectionState.value.phase != LinkPhase.RETRY) { bleManager.startScanOrConnect() }
         return START_STICKY
+    }
+
+    private fun stopHud() {
+        Toast.makeText(this, R.string.toast_service_stopped, Toast.LENGTH_SHORT).show()
+        stopSelf()
     }
 
     private fun startInForeground() {
         val channelId = "pulsar_cockpit_channel"
         val nm = getSystemService(NotificationManager::class.java)
 
-        val channel = NotificationChannel(
-            channelId,
-            getString(R.string.notification_channel_name),
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
+        val channel = NotificationChannel(channelId, getString(R.string.notification_channel_name), NotificationManager.IMPORTANCE_LOW).apply {
             description = getString(R.string.notification_channel_desc)
             setShowBadge(false)
         }
         nm.createNotificationChannel(channel)
 
-        val launchIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            this, 0, launchIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val launchIntent = Intent(this, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP }
+        val pendingIntent = PendingIntent.getActivity(this, 0, launchIntent, pendingFlags)
 
-        val stopIntent = Intent(this, FloatingHudService::class.java).apply {
-            action = ACTION_STOP_SERVICE
-        }
-        val stopPendingIntent = PendingIntent.getService(
-            this, 1, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val stopIntent = Intent(this, FloatingHudService::class.java).apply { action = ACTION_STOP_SERVICE }
+        val stopPendingIntent = PendingIntent.getService(this, 1, stopIntent, pendingFlags)
 
-        val notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle(getString(R.string.notification_cockpit_title))
-            .setOnlyAlertOnce(true)
-            .setSmallIcon(R.drawable.ic_stat_pulsar).setContentIntent(pendingIntent)
+        val notification = NotificationCompat.Builder(this, channelId).setContentTitle(getString(R.string.notification_cockpit_title))
+            .setOnlyAlertOnce(true).setSmallIcon(R.drawable.ic_stat_pulsar).setContentIntent(pendingIntent)
             .addAction(0, getString(R.string.action_exit), stopPendingIntent).setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
 
         lifecycleScope.launch {
             bleManager.connectionState.collect { state ->
                 val status = getString(state.phase.label)
-                val text = if (state.deviceName.isBlank()) status else
-                    getString(R.string.bike_connection, state.deviceName, status)
+                val text = if (state.deviceName.isBlank()) status else getString(R.string.bike_connection, state.deviceName, status)
                 ServiceCompat.startForeground(
                     this@FloatingHudService, NOTIFICATION_ID,
                     notification.setContentText(text).build(),
@@ -217,94 +205,80 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             gravity = Gravity.START or Gravity.TOP
         }
-        applyOverlayDimensions(params, expanded = isExpanded)
-        this.layoutParams = params
+        applyOverlayDimensions(params)
+        layoutParams = params
 
         val view = ComposeView(overlayContext).apply {
             setViewTreeLifecycleOwner(this@FloatingHudService)
             setViewTreeViewModelStoreOwner(this@FloatingHudService)
             setViewTreeSavedStateRegistryOwner(this@FloatingHudService)
-            setContent {
-                MyPulsarTheme {
-                    val mediaInfo by mediaStateListener.mediaTrackInfo.collectAsState()
-                    val bleState by bleManager.connectionState.collectAsState()
-
-                    CockpitHud(
-                        connection = bleState,
-                        monitor = bleManager.monitor,
-                        optionEnabled = rideSettings::get,
-                        onRideOptionChange = mediaStateListener::changeRideOption,
-                        hud = hud,
-                        mediaInfo = mediaInfo,
-                        positionSeconds = { mediaStateListener.positionSeconds },
-                        onTimelineVisible = mediaStateListener::setTimelineVisible,
-                        onPillDrag = ::movePill,
-                        onPillDragEnd = { hudPrefs.edit { putFloat(PILL_POSITION, pill.fraction) } },
-                        onExpandedChanged = { expanded ->
-                            if (isExpanded != expanded) {
-                                isExpanded = expanded
-                                updateOverlayDimensions(expanded)
-                            }
-                            if (expanded && !mediaStateListener.mediaTrackInfo.value.hasPermission) {
-                                mediaStateListener.refreshMediaSessions()
-                            }
-                        },
-                        onPlayPauseToggle = { mediaStateListener.togglePlayPause() },
-                        onSkipNext = { mediaStateListener.skipNext() },
-                        onSkipPrevious = { mediaStateListener.skipPrevious() },
-                        onSeek = { fraction -> mediaStateListener.seekToRatio(fraction) },
-                        onRequestNotificationPermission = { openNotificationListenerSettings() },
-                        onBikeClick = {
-                            if (bleState.isConnected) {
-                                Toast.makeText(
-                                    this@FloatingHudService,
-                                    getString(
-                                        R.string.toast_connected,
-                                        bleState.deviceName.ifBlank { getString(R.string.cluster_label) }
-                                    ),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            } else if (bleState.phase == LinkPhase.PERMISSION) {
-                                startActivity(
-                                    Intent(this@FloatingHudService, MainActivity::class.java)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
-                            } else if (bleState.busy) {
-                                Toast.makeText(this@FloatingHudService, bleState.phase.label, Toast.LENGTH_SHORT).show()
-                            } else if (!bleManager.isBluetoothEnabled()) {
-                                bleManager.requestEnableBluetooth(this@FloatingHudService)
-                            } else {
-                                Toast.makeText(
-                                    this@FloatingHudService,
-                                    getString(R.string.toast_connecting),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                bleManager.retryNow()
-                            }
-                        },
-                        onExitApp = {
-                            Toast.makeText(
-                                this@FloatingHudService,
-                                getString(R.string.toast_service_stopped),
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            stopSelf()
-                        })
-                }
-            }
+            setContent { MyPulsarTheme { HudContent() } }
         }
+
         return try {
             wm.addView(view, params)
             composeView = view
             true
         } catch (e: RuntimeException) {
-            android.util.Log.e("FloatingHudService", "Cannot attach HUD", e)
+            Log.e(TAG, "Cannot attach HUD", e)
             view.disposeComposition()
             overlayUnavailable()
+        }
+    }
+
+    @Composable
+    private fun HudContent() {
+        val mediaInfo by mediaStateListener.mediaTrackInfo.collectAsState()
+        val bleState by bleManager.connectionState.collectAsState()
+
+        CockpitHud(
+            connection = bleState,
+            monitor = bleManager.monitor,
+            optionEnabled = rideSettings::get,
+            onRideOptionChange = mediaStateListener::changeRideOption,
+            hud = hud,
+            mediaInfo = mediaInfo,
+            positionSeconds = { mediaStateListener.positionSeconds },
+            onTimelineVisible = mediaStateListener::setTimelineVisible,
+            onPillDrag = ::movePill,
+            onPillDragEnd = { hudPrefs.edit { putFloat(PILL_POSITION, pill.fraction) } },
+            onExpandedChanged = ::onExpandedChanged,
+            onPlayPauseToggle = mediaStateListener::togglePlayPause,
+            onSkipNext = mediaStateListener::skipNext,
+            onSkipPrevious = mediaStateListener::skipPrevious,
+            onSeek = mediaStateListener::seekToRatio,
+            onRequestNotificationPermission = ::openNotificationListenerSettings,
+            onBikeClick = { onBikeClick(bleState) },
+            onExitApp = ::stopHud
+        )
+    }
+
+    private fun onExpandedChanged(expanded: Boolean) {
+        if (isExpanded != expanded) {
+            isExpanded = expanded
+            updateOverlayDimensions()
+        }
+        if (expanded && !mediaStateListener.mediaTrackInfo.value.hasPermission) { mediaStateListener.refreshMediaSessions() }
+    }
+
+    private fun onBikeClick(state: BleConnectionState) {
+        when {
+            state.isConnected -> {
+                val name = state.deviceName.ifBlank { getString(R.string.cluster_label) }
+                Toast.makeText(this, getString(R.string.toast_connected, name), Toast.LENGTH_SHORT).show()
+            }
+            state.phase == LinkPhase.PERMISSION -> {
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            state.busy -> Toast.makeText(this, state.phase.label, Toast.LENGTH_SHORT).show()
+            !bleManager.isBluetoothEnabled() -> bleManager.requestEnableBluetooth(this)
+            else -> {
+                Toast.makeText(this, R.string.toast_connecting, Toast.LENGTH_SHORT).show()
+                bleManager.retryNow()
+            }
         }
     }
 
@@ -316,16 +290,16 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         try {
             windowManager?.removeView(view)
         } catch (e: IllegalArgumentException) {
-            android.util.Log.w("FloatingHudService", "HUD already detached", e)
+            Log.w(TAG, "HUD already detached", e)
         }
     }
 
-    private fun applyOverlayDimensions(params: WindowManager.LayoutParams, expanded: Boolean) {
+    private fun applyOverlayDimensions(params: WindowManager.LayoutParams) {
         val metrics = resources.displayMetrics
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        if (isLandscape && expanded) {
+        if (isLandscape && isExpanded) {
             val screenWidth = maxOf(metrics.widthPixels, metrics.heightPixels)
-            // Two 48dp skip targets, a 56dp play target and 40dp of compact padding.
+            // Keep the three playback targets and their padding visible on narrow screens.
             val minimumWidth = (192 * metrics.density).toInt()
             params.width = (screenWidth * 0.30f).toInt().coerceAtLeast(minimumWidth)
             params.height = WindowManager.LayoutParams.MATCH_PARENT
@@ -343,9 +317,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         val wm = windowManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && wm != null) {
             val metrics = wm.currentWindowMetrics
-            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
-                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
-            )
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
             return Rect(metrics.bounds).apply {
                 top += insets.top
                 bottom -= insets.bottom
@@ -353,7 +325,10 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
         val frame = Rect()
         composeView?.getWindowVisibleDisplayFrame(frame)
-        if (frame.isEmpty) frame.set(0, 0, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        if (frame.isEmpty) {
+            val metrics = resources.displayMetrics
+            frame.set(0, 0, metrics.widthPixels, metrics.heightPixels)
+        }
         return frame
     }
 
@@ -366,9 +341,9 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         updateOverlayLayout(params)
     }
 
-    private fun updateOverlayDimensions(expanded: Boolean) {
+    private fun updateOverlayDimensions() {
         val params = layoutParams ?: return
-        applyOverlayDimensions(params, expanded)
+        applyOverlayDimensions(params)
         updateOverlayLayout(params)
     }
 
@@ -378,7 +353,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         try {
             wm.updateViewLayout(view, params)
         } catch (e: RuntimeException) {
-            android.util.Log.w("FloatingHudService", "Reattaching HUD after layout failure", e)
+            Log.w(TAG, "Reattaching HUD after layout failure", e)
             removeOverlay()
             ensureOverlay()
         }
@@ -387,7 +362,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         composeView?.dispatchConfigurationChanged(newConfig)
-        composeView?.post { updateOverlayDimensions(isExpanded) }
+        composeView?.post { updateOverlayDimensions() }
     }
 
     private fun openNotificationListenerSettings() {
@@ -396,14 +371,10 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             return
         }
         try {
-            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
+            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             startActivity(intent)
         } catch (_: Exception) {
-            Toast.makeText(
-                this, getString(R.string.notification_settings_not_found), Toast.LENGTH_SHORT
-            ).show()
+            Toast.makeText(this, R.string.notification_settings_not_found, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -413,24 +384,15 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         viewModelStore.clear()
 
-        if (::deviceStateMonitor.isInitialized) {
-            deviceStateMonitor.stop()
-        }
-
-        if (::bleManager.isInitialized) {
-            bleManager.destroy()
-        }
-
-        if (::mediaStateListener.isInitialized) {
-            mediaStateListener.destroy()
-        }
-
+        if (::deviceStateMonitor.isInitialized) deviceStateMonitor.stop()
+        if (::bleManager.isInitialized) bleManager.destroy()
+        if (::mediaStateListener.isInitialized) mediaStateListener.destroy()
         removeOverlay()
-
         super.onDestroy()
     }
 
     companion object {
+        private const val TAG = "FloatingHudService"
         private const val PILL_POSITION = "pill_position"
         private const val NOTIFICATION_ID = 4001
         private const val ACTION_STOP_SERVICE = "com.bajaj.rideconnect.re.ACTION_STOP_SERVICE"

@@ -1,11 +1,25 @@
-*.iml
-.gradle
-/local.properties
-.idea/
-.DS_Store
-/build
-/app/release
-/captures
-.externalNativeBuild
-.cxx
+# Android and Gradle
+.gradle/
+.kotlin/
+.externalNativeBuild/
+.cxx/
+build/
+/app/release/
 local.properties
+
+# Signing
+*.jks
+*.keystore
+*.p12
+*.pfx
+keystore.properties
+
+# IDE and OS
+.idea/
+*.iml
+.DS_Store
+
+# Local project files
+AGENTS.md
+/captures/
+/docs/*.pdf

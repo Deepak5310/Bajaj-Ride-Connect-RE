@@ -12,9 +12,7 @@ internal class ReconnectDelay {
         return current
     }
 
-    fun reset() {
-        delay = INITIAL_MS
-    }
+    fun reset() { delay = INITIAL_MS }
 
     private companion object {
         const val MAX_MS = 60_000L

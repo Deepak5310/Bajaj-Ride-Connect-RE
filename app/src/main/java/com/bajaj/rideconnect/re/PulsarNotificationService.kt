@@ -30,18 +30,12 @@ class PulsarNotificationService : NotificationListenerService() {
 
     private fun refreshIfMedia(sbn: StatusBarNotification?) {
         val notification = sbn?.notification ?: return
-        if (notification.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true) {
-            notifyUpdate()
-        }
+        if (notification.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true) { notifyUpdate() }
     }
 
-    private fun notifyUpdate() {
-        sessionListenerRef?.get()?.onMediaSessionUpdate()
-    }
+    private fun notifyUpdate() { sessionListenerRef?.get()?.onMediaSessionUpdate() }
 
-    fun interface SessionUpdateListener {
-        fun onMediaSessionUpdate()
-    }
+    fun interface SessionUpdateListener { fun onMediaSessionUpdate() }
 
     companion object {
         private const val TAG = "PulsarNotificationSvc"
@@ -49,9 +43,7 @@ class PulsarNotificationService : NotificationListenerService() {
         @Volatile
         private var sessionListenerRef: WeakReference<SessionUpdateListener>? = null
 
-        fun setSessionUpdateListener(listener: SessionUpdateListener?) {
-            sessionListenerRef = listener?.let { WeakReference(it) }
-        }
+        fun setSessionUpdateListener(listener: SessionUpdateListener?) { sessionListenerRef = listener?.let { WeakReference(it) } }
 
         fun requestRebindIfGranted(context: Context) {
             if (isNotificationListenerGranted(context)) {
@@ -65,9 +57,7 @@ class PulsarNotificationService : NotificationListenerService() {
 
         fun isNotificationListenerGranted(context: Context): Boolean {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return false
-            return manager.isNotificationListenerAccessGranted(
-                ComponentName(context, PulsarNotificationService::class.java)
-            )
+            return manager.isNotificationListenerAccessGranted(ComponentName(context, PulsarNotificationService::class.java))
         }
     }
 }

@@ -1,6 +1,6 @@
 package com.bajaj.rideconnect.re
 
-/** A resume belongs to the session we paused during this service lifetime. */
+/** On reconnect, only the session paused by this service instance can play automatically. */
 internal class RidePlayback<T : Any>(
     private val playing: () -> T?,
     private val pause: (T) -> Boolean,
@@ -10,9 +10,7 @@ internal class RidePlayback<T : Any>(
     private var linked = false
     private var resumeTarget: T? = null
 
-    fun cancelResume() {
-        resumeTarget = null
-    }
+    fun cancelResume() { resumeTarget = null }
 
     /** Report each link edge once. Initial scans and failed retries never control music. */
     fun update(connected: Boolean, autoResume: Boolean): Boolean {

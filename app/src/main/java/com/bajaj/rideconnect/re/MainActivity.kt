@@ -2,6 +2,7 @@ package com.bajaj.rideconnect.re
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -15,22 +16,18 @@ import androidx.core.net.toUri
 
 class MainActivity : ComponentActivity() {
 
-    private var hasLaunchedCoPilot = false
+    private var hudStarted = false
     private var hasRequestedPermissions = false
     private var isRequestingPermissions = false
     private var hasRequestedOverlay = false
     private var isRequestingOverlay = false
 
-    private val permissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) {
+    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         isRequestingPermissions = false
         checkPermissionsAndProceed()
     }
 
-    private val overlayPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
+    private val overlayPermissionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         isRequestingOverlay = false
         checkPermissionsAndProceed()
     }
@@ -43,68 +40,49 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         PulsarNotificationService.requestRebindIfGranted(this)
-        if (isFinishing || hasLaunchedCoPilot) return
 
-        if (isRequestingOverlay && Settings.canDrawOverlays(this)) {
-            isRequestingOverlay = false
-            checkPermissionsAndProceed()
-            return
-        }
-
-        if (!isRequestingPermissions && !isRequestingOverlay) {
-            checkPermissionsAndProceed()
-        }
+        if (isRequestingOverlay && Settings.canDrawOverlays(this)) { isRequestingOverlay = false }
+        checkPermissionsAndProceed()
     }
 
-    private fun isGranted(permission: String): Boolean =
-        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
-
     private fun hasBluetoothPermissions(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.S || (isGranted(Manifest.permission.BLUETOOTH_CONNECT) && isGranted(
-            Manifest.permission.BLUETOOTH_SCAN
-        ))
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            (isGranted(Manifest.permission.BLUETOOTH_CONNECT) && isGranted(Manifest.permission.BLUETOOTH_SCAN))
 
-    private fun getMissingPermissions(): List<String> {
-        val missing = mutableListOf<String>()
+    private fun getMissingPermissions(): List<String> = buildList {
+        fun addIfMissing(permission: String) { if (!isGranted(permission)) add(permission) }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (!isGranted(Manifest.permission.BLUETOOTH_CONNECT)) missing.add(Manifest.permission.BLUETOOTH_CONNECT)
-            if (!isGranted(Manifest.permission.BLUETOOTH_SCAN)) missing.add(Manifest.permission.BLUETOOTH_SCAN)
+            addIfMissing(Manifest.permission.BLUETOOTH_CONNECT)
+            addIfMissing(Manifest.permission.BLUETOOTH_SCAN)
         } else {
-            if (!isGranted(Manifest.permission.ACCESS_FINE_LOCATION)) missing.add(Manifest.permission.ACCESS_FINE_LOCATION)
+            addIfMissing(Manifest.permission.ACCESS_FINE_LOCATION)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (!isGranted(Manifest.permission.POST_NOTIFICATIONS)) missing.add(Manifest.permission.POST_NOTIFICATIONS)
-        }
-        return missing
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) { addIfMissing(Manifest.permission.POST_NOTIFICATIONS) }
     }
 
     private fun checkPermissionsAndProceed() {
-        if (isFinishing || hasLaunchedCoPilot || isRequestingPermissions || isRequestingOverlay) return
+        if (isFinishing || hudStarted || isRequestingPermissions || isRequestingOverlay) return
 
         if (!hasRequestedPermissions) {
             val missing = getMissingPermissions()
+            hasRequestedPermissions = true
             if (missing.isNotEmpty()) {
-                hasRequestedPermissions = true
                 isRequestingPermissions = true
                 permissionLauncher.launch(missing.toTypedArray())
                 return
             }
-            hasRequestedPermissions = true
         }
 
         if (!hasBluetoothPermissions()) {
-            Toast.makeText(
-                this, getString(R.string.permission_bluetooth_required), Toast.LENGTH_LONG
-            ).show()
+            Toast.makeText(this, R.string.permission_bluetooth_required, Toast.LENGTH_LONG).show()
             finish()
             return
         }
 
         if (!Settings.canDrawOverlays(this)) {
             if (hasRequestedOverlay) {
-                Toast.makeText(
-                    this, getString(R.string.permission_overlay_required), Toast.LENGTH_LONG
-                ).show()
+                Toast.makeText(this, R.string.permission_overlay_required, Toast.LENGTH_LONG).show()
                 finish()
                 return
             }
@@ -112,12 +90,11 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        launchCoPilotAndMaps()
+        launchHudAndMaps()
     }
 
-    private fun launchCoPilotAndMaps() {
-        if (hasLaunchedCoPilot) return
-        hasLaunchedCoPilot = true
+    private fun launchHudAndMaps() {
+        hudStarted = true
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && !isGranted(Manifest.permission.ACCESS_FINE_LOCATION)) {
             Toast.makeText(this, R.string.location_scan_hint, Toast.LENGTH_LONG).show()
         }
@@ -127,13 +104,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestOverlayPermission() {
-        if (isRequestingOverlay || Settings.canDrawOverlays(this)) return
+        if (Settings.canDrawOverlays(this)) return
         isRequestingOverlay = true
         hasRequestedOverlay = true
         try {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$packageName".toUri()
-            )
+            val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$packageName".toUri())
             overlayPermissionLauncher.launch(intent)
         } catch (_: Exception) {
             try {
@@ -153,14 +128,13 @@ class MainActivity : ComponentActivity() {
             startActivity(intent)
         } catch (_: ActivityNotFoundException) {
             try {
-                val genericIntent = Intent(Intent.ACTION_VIEW, "geo:0,0?q=".toUri()).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
+                val genericIntent = Intent(Intent.ACTION_VIEW, "geo:0,0?q=".toUri()).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
                 startActivity(genericIntent)
             } catch (_: Exception) {
-                Toast.makeText(this, getString(R.string.maps_not_installed), Toast.LENGTH_SHORT)
-                    .show()
+                Toast.makeText(this, R.string.maps_not_installed, Toast.LENGTH_SHORT).show()
             }
         }
     }
 }
+
+internal fun Context.isGranted(permission: String): Boolean = ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED

@@ -18,9 +18,7 @@ internal class PillPosition(initialFraction: Float) {
         travel = space - 2 * inset
     }
 
-    fun moveBy(pixels: Float) {
-        if (travel > 0) fraction = (fraction + pixels / travel).coerceIn(0f, 1f)
-    }
+    fun moveBy(pixels: Float) { if (travel > 0) fraction = (fraction + pixels / travel).coerceIn(0f, 1f) }
 
     companion object {
         const val HEIGHT_DP = 48

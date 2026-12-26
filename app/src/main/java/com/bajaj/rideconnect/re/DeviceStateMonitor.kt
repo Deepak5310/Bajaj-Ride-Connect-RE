@@ -28,24 +28,17 @@ class DeviceStateMonitor(
     private var isRunning = false
 
     private val volumeObserver = object : ContentObserver(handler) {
-        override fun onChange(selfChange: Boolean) {
-            if (isRunning) mediaStateListener.onSystemVolumeChanged()
-        }
+        override fun onChange(selfChange: Boolean) { if (isRunning) mediaStateListener.onSystemVolumeChanged() }
     }
 
     private val stateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (isRunning && intent.action == Intent.ACTION_BATTERY_CHANGED && readBattery(intent)) {
-                triggerImmediateUpdate()
-            }
+            if (isRunning && intent.action == Intent.ACTION_BATTERY_CHANGED && readBattery(intent)) { triggerImmediateUpdate() }
         }
     }
 
     private fun readBattery(intent: Intent): Boolean {
-        val changed = battery.update(
-            intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
-            intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-        )
+        val changed = battery.update(intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1))
         val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
         battery.lowBatteryAlert(plugged)?.let(onLowBattery)
         return changed

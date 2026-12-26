@@ -92,8 +92,7 @@ internal fun MediaPlayer(
     ) {
         val compact = maxHeight < 190.dp || maxWidth < 188.dp
         val inset = if (compact) 10.dp else 14.dp
-        val content = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .heightIn(min = maxHeight).padding(inset)
+        val content = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(inset)
         if (track.hasPermission) {
             Column(content, verticalArrangement = Arrangement.SpaceBetween) {
                 TrackDetails(track, artSize = if (compact) 48.dp else 56.dp)
@@ -107,18 +106,13 @@ internal fun MediaPlayer(
                 verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
             ) {
                 Icon(FeatherIcons.Lock, null, tint = colors.primary)
-                Text(
-                    stringResource(R.string.media_access_required),
-                    style = MaterialTheme.typography.titleMedium, color = colors.onSurface
-                )
+                Text(stringResource(R.string.media_access_required), style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                 Text(
                     stringResource(R.string.media_grant_access_desc),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant, textAlign = TextAlign.Center
                 )
-                Button(onClick = onRequestAccess, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.media_enable_access))
-                }
+                Button(onClick = onRequestAccess, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.media_enable_access)) }
             }
         }
     }
@@ -129,15 +123,8 @@ private fun TrackDetails(track: MediaTrackInfo, artSize: Dp) {
     val colors = MaterialTheme.colorScheme
     val artwork = track.albumArt
     val empty = track.title.isBlank() && track.artist.isBlank()
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(11.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier.size(artSize).clip(RoundedCornerShape(13.dp)).background(colors.primary.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center
-        ) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(artSize).clip(RoundedCornerShape(13.dp)).background(colors.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
             if (artwork != null && !artwork.isRecycled) {
                 Image(
                     remember(artwork) { artwork.asImageBitmap() }, stringResource(R.string.cd_album_art),
@@ -149,9 +136,7 @@ private fun TrackDetails(track: MediaTrackInfo, artSize: Dp) {
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (!empty) {
-                val status = stringResource(
-                    if (track.isPlaying) R.string.media_status_playing else R.string.media_status_paused
-                )
+                val status = stringResource(if (track.isPlaying) R.string.media_status_playing else R.string.media_status_paused)
                 Row(
                     Modifier.semantics { stateDescription = status },
                     verticalAlignment = Alignment.CenterVertically,
@@ -192,9 +177,7 @@ internal fun PlaybackBars() {
     val color = MaterialTheme.colorScheme.primary
     // Keep the playback cue, then let the overlay stop drawing while the map is in use.
     val animation = remember { Animatable(0f) }
-    LaunchedEffect(animation) {
-        animation.animateTo(1f, repeatable(5, tween(520), RepeatMode.Reverse))
-    }
+    LaunchedEffect(animation) { animation.animateTo(1f, repeatable(5, tween(520), RepeatMode.Reverse)) }
     Canvas(Modifier.size(13.dp, 11.dp)) {
         val beat = animation.value
         fun bar(index: Int, height: Float) {
@@ -212,21 +195,14 @@ internal fun PlaybackBars() {
 @Composable
 private fun TransportControls(playing: Boolean, onPlayPause: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
             Icon(
                 painterResource(R.drawable.ic_hud_skip), stringResource(R.string.media_action_prev),
                 Modifier.size(24.dp).scale(-1f, 1f), tint = colors.onSurface
             )
         }
-        IconButton(
-            onClick = onPlayPause,
-            modifier = Modifier.size(56.dp).background(colors.primary, CircleShape)
-        ) {
+        IconButton(onClick = onPlayPause, modifier = Modifier.size(56.dp).background(colors.primary, CircleShape)) {
             Icon(
                 painterResource(if (playing) R.drawable.ic_hud_pause else R.drawable.ic_hud_play),
                 stringResource(if (playing) R.string.media_pause else R.string.media_play),
@@ -234,10 +210,7 @@ private fun TransportControls(playing: Boolean, onPlayPause: () -> Unit, onPrevi
             )
         }
         IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
-            Icon(
-                painterResource(R.drawable.ic_hud_skip), stringResource(R.string.media_action_next),
-                Modifier.size(24.dp), tint = colors.onSurface
-            )
+            Icon(painterResource(R.drawable.ic_hud_skip), stringResource(R.string.media_action_next), Modifier.size(24.dp), tint = colors.onSurface)
         }
     }
 }
@@ -295,10 +268,7 @@ private fun Timeline(track: MediaTrackInfo, positionSeconds: () -> Int, onSeek: 
         }
     } else Modifier
 
-    Column(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).then(seek),
-        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
-    ) {
+    Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(seek), verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
         Canvas(Modifier.fillMaxWidth().height(12.dp)) {
             val stroke = 3.dp.toPx()
             val start = Offset(stroke / 2, center.y)
@@ -311,10 +281,7 @@ private fun Timeline(track: MediaTrackInfo, positionSeconds: () -> Int, onSeek: 
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(
-                formatSeconds(seconds), style = MaterialTheme.typography.labelMedium,
-                color = if (isDragging) colors.primary else colors.onSurface
-            )
+            Text(formatSeconds(seconds), style = MaterialTheme.typography.labelMedium, color = if (isDragging) colors.primary else colors.onSurface)
             Text(track.totalDuration, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
         }
     }

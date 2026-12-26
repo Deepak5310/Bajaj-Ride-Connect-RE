@@ -29,26 +29,26 @@ class MediaStateListener internal constructor(context: Context, private val sett
     private val audioManager = this.context.getSystemService(AudioManager::class.java)
     private val mediaSessionManager = this.context.getSystemService(MediaSessionManager::class.java)
     private val listenerComponent = ComponentName(this.context, PulsarNotificationService::class.java)
+
     private var activeController: MediaController? = null
     private var listening = false
     private var destroyed = false
     private var retryDelay = 1_000L
     private val metadataRefresh = Runnable { syncMetadata() }
     private val refresh = Runnable { updateActiveController() }
-    private val sessionsChangedListener = MediaSessionManager.OnActiveSessionsChangedListener {
-        refreshMediaSessions()
-    }
+    private val sessionsChangedListener = MediaSessionManager.OnActiveSessionsChangedListener { refreshMediaSessions() }
     private val handler = Handler(Looper.getMainLooper())
 
-    private var totalDurationSec: Int = 0
     private var currentAlbum: String = ""
 
     private val _mediaTrackInfo = MutableStateFlow(MediaTrackInfo(hasPermission = false))
     val mediaTrackInfo: StateFlow<MediaTrackInfo> = _mediaTrackInfo.asStateFlow()
     var positionSeconds by mutableIntStateOf(0)
         private set
+
     private var timelineVisible = false
     private var cluster: ClusterMedia? = null
+
     var onVolumeSync: ((level: Int, changed: Boolean) -> Unit)? = null
     private val volume = VolumeSync(getCurrentVolumeTenths())
     private val volumeRecheck = Runnable { onSystemVolumeChanged() }
@@ -63,23 +63,17 @@ class MediaStateListener internal constructor(context: Context, private val sett
         resume = { controller -> controlRideSession(controller) { play() } }
     )
 
-    private val sessionUpdateListener = PulsarNotificationService.SessionUpdateListener {
-        refreshMediaSessions()
-    }
+    private val sessionUpdateListener = PulsarNotificationService.SessionUpdateListener { refreshMediaSessions() }
 
     private val controllerCallback = object : MediaController.Callback() {
-        override fun onMetadataChanged(metadata: MediaMetadata?) {
-            syncMetadata()
-        }
+        override fun onMetadataChanged(metadata: MediaMetadata?) { syncMetadata() }
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             if (state?.state != PlaybackState.STATE_PAUSED) ridePlayback.cancelResume()
             updatePlayback(state)
         }
 
-        override fun onSessionDestroyed() {
-            updateActiveController()
-        }
+        override fun onSessionDestroyed() { updateActiveController() }
     }
 
     private val progressTicker = Runnable {
@@ -99,16 +93,12 @@ class MediaStateListener internal constructor(context: Context, private val sett
     internal fun setTimelineVisible(visible: Boolean) {
         if (timelineVisible == visible || destroyed) return
         timelineVisible = visible
-        if (visible) {
-            positionSeconds = clampedSeconds(calculateCurrentPositionMs(activeController?.playbackState))
-        }
+        if (visible) { positionSeconds = clampedSeconds(calculateCurrentPositionMs(activeController?.playbackState)) }
         scheduleProgress()
     }
 
     private val settingsObserver = object : ContentObserver(handler) {
-        override fun onChange(selfChange: Boolean) {
-            refreshMediaSessions()
-        }
+        override fun onChange(selfChange: Boolean) { refreshMediaSessions() }
     }
 
     init {
@@ -138,7 +128,6 @@ class MediaStateListener internal constructor(context: Context, private val sett
         val hadController = activeController != null
         detachController()
         if (hadController) cluster?.send("", "", "", 0, 0, 0)
-        totalDurationSec = 0
         positionSeconds = 0
         currentAlbum = ""
         _mediaTrackInfo.value = MediaTrackInfo(hasPermission = hasPermission)
@@ -214,70 +203,50 @@ class MediaStateListener internal constructor(context: Context, private val sett
     }
 
     private fun clampedSeconds(positionMs: Long): Int {
-        val limit = if (totalDurationSec > 0) totalDurationSec else Int.MAX_VALUE
+        val limit = _mediaTrackInfo.value.durationSec.takeIf { it > 0 } ?: Int.MAX_VALUE
         return (positionMs / 1_000L).coerceIn(0L, limit.toLong()).toInt()
+    }
+
+    private fun MediaMetadata.artwork(): Bitmap? = try {
+        getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+    } catch (e: Exception) {
+        Log.w(TAG, "Failed to load album artwork: ${e.message}")
+        null
     }
 
     private fun syncMetadata() {
         val controller = activeController ?: return
         val metadata = controller.metadata
-        val pbState = controller.playbackState
-
-        var title = ""
-        var artist = ""
-        var album = ""
-        var artwork: Bitmap? = null
-        var durMs = 0L
-
-        if (metadata != null) {
-            title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE) ?: metadata.getString(
-                MediaMetadata.METADATA_KEY_DISPLAY_TITLE
-            ) ?: ""
-
-            artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: metadata.getString(
-                MediaMetadata.METADATA_KEY_ALBUM_ARTIST
-            ) ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE) ?: ""
-
-            album = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
-
-            durMs = try {
-                metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
-            } catch (_: Exception) {
-                0L
-            }
-
-            artwork = try {
-                metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: metadata.getBitmap(
-                    MediaMetadata.METADATA_KEY_ART
-                ) ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to load album artwork: ${e.message}")
-                null
-            }
+        val playback = controller.playbackState
+        val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE).orEmpty()
+        val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+            ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE).orEmpty()
+        val durationMs = try {
+            metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        } catch (_: Exception) {
+            0L
         }
+        val durationSec = (durationMs.coerceAtLeast(0L) / 1_000L).toInt()
 
         val previous = _mediaTrackInfo.value
         if (previous.title != title || previous.artist != artist) ridePlayback.cancelResume()
-        currentAlbum = album
-        totalDurationSec = if (durMs > 0L) (durMs / 1000L).toInt() else 0
-
-        val isPlaying = pbState?.state == PlaybackState.STATE_PLAYING
-        val sourceLabel = formatSourceLabel(context, controller.packageName)
+        currentAlbum = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
 
         _mediaTrackInfo.value = MediaTrackInfo(
             title = title,
             artist = artist,
-            isPlaying = isPlaying,
-            totalDuration = if (totalDurationSec > 0) formatSeconds(totalDurationSec) else context.getString(
-                R.string.media_time_unknown
-            ),
-            durationSec = totalDurationSec,
-            source = sourceLabel,
-            albumArt = artwork,
-            hasPermission = true
+            isPlaying = playback?.state == PlaybackState.STATE_PLAYING,
+            totalDuration = if (durationSec > 0) formatSeconds(durationSec) else context.getString(R.string.media_time_unknown),
+            durationSec = durationSec,
+            source = formatSourceLabel(context, controller.packageName),
+            albumArt = metadata?.artwork()
         )
 
-        updatePlayback(pbState)
+        updatePlayback(playback)
     }
 
     private fun updatePlayback(state: PlaybackState?) {
@@ -291,7 +260,7 @@ class MediaStateListener internal constructor(context: Context, private val sett
             state?.state == PlaybackState.STATE_PAUSED -> 1
             else -> 0
         }
-        cluster?.send(info.title, info.artist, currentAlbum, positionSeconds, totalDurationSec, playback)
+        cluster?.send(info.title, info.artist, currentAlbum, positionSeconds, info.durationSec, playback)
         scheduleProgress()
     }
 
@@ -319,12 +288,8 @@ class MediaStateListener internal constructor(context: Context, private val sett
             } catch (e: Exception) {
                 Log.w(TAG, "TransportControls failed (${e.message}), falling back to media key")
                 try {
-                    controller.dispatchMediaButtonEvent(
-                        KeyEvent(KeyEvent.ACTION_DOWN, controllerKeyCode)
-                    )
-                    controller.dispatchMediaButtonEvent(
-                        KeyEvent(KeyEvent.ACTION_UP, controllerKeyCode)
-                    )
+                    controller.dispatchMediaButtonEvent(KeyEvent(KeyEvent.ACTION_DOWN, controllerKeyCode))
+                    controller.dispatchMediaButtonEvent(KeyEvent(KeyEvent.ACTION_UP, controllerKeyCode))
                     return
                 } catch (_: Exception) {
                 }
@@ -334,9 +299,7 @@ class MediaStateListener internal constructor(context: Context, private val sett
     }
 
     // Automatic actions must never fall back to a global key or wake another player.
-    private fun controlRideSession(
-        controller: MediaController, action: MediaController.TransportControls.() -> Unit
-    ): Boolean = try {
+    private fun controlRideSession(controller: MediaController, action: MediaController.TransportControls.() -> Unit): Boolean = try {
         controller.transportControls.action()
         scheduleMetadataRefresh()
         true
@@ -392,10 +355,8 @@ class MediaStateListener internal constructor(context: Context, private val sett
     }
 
     fun seekToRatio(fraction: Float) {
-        if (totalDurationSec > 0) {
-            val targetMs = (fraction.coerceIn(0f, 1f) * (totalDurationSec * 1000L)).toLong()
-            seekTo(targetMs)
-        }
+        val durationSec = _mediaTrackInfo.value.durationSec
+        if (durationSec > 0) { seekTo((fraction.coerceIn(0f, 1f) * (durationSec * 1_000L)).toLong()) }
     }
 
     private fun sendGlobalMediaKey(keyCode: Int) {
@@ -405,9 +366,7 @@ class MediaStateListener internal constructor(context: Context, private val sett
         am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
     }
 
-    private fun dispatchTransportAction(
-        keyCode: Int, action: MediaController.TransportControls.() -> Unit
-    ) {
+    private fun dispatchTransportAction(keyCode: Int, action: MediaController.TransportControls.() -> Unit) {
         executeTransportCommand(resolveActiveController(), keyCode, action = action)
         scheduleMetadataRefresh()
     }
@@ -426,9 +385,7 @@ class MediaStateListener internal constructor(context: Context, private val sett
 
     fun handleHandlebarEvent(ev: PulsarProtocol.HandlebarEvent) {
         if (ev.volumeChanged) {
-            val changed = volume.fromCluster(
-                ev.volumeLevel, SystemClock.uptimeMillis(), ::setVolumeFromCluster
-            )
+            val changed = volume.fromCluster(ev.volumeLevel, SystemClock.uptimeMillis(), ::setVolumeFromCluster)
             onVolumeSync?.invoke(volume.level, changed)
             if (changed) onSystemVolumeChanged()
         }
@@ -444,9 +401,7 @@ class MediaStateListener internal constructor(context: Context, private val sett
         }
     }
 
-    private fun AudioManager.volumeScale() = VolumeScale(
-        getStreamMinVolume(AudioManager.STREAM_MUSIC), getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-    )
+    private fun AudioManager.volumeScale() = VolumeScale(getStreamMinVolume(AudioManager.STREAM_MUSIC), getStreamMaxVolume(AudioManager.STREAM_MUSIC))
 
     private fun setVolumeFromCluster(level: Int): Boolean {
         val audio = audioManager ?: return false
@@ -461,12 +416,12 @@ class MediaStateListener internal constructor(context: Context, private val sett
     }
 
     private fun getCurrentVolumeTenths(): Int {
-        try {
-            val am = audioManager ?: return 5
-            return am.volumeScale().tenths(am.getStreamVolume(AudioManager.STREAM_MUSIC))
+        val audio = audioManager ?: return 5
+        return try {
+            audio.volumeScale().tenths(audio.getStreamVolume(AudioManager.STREAM_MUSIC))
         } catch (_: Exception) {
+            5
         }
-        return 5
     }
 
     fun onSystemVolumeChanged() {
@@ -498,17 +453,12 @@ class MediaStateListener internal constructor(context: Context, private val sett
 
         private fun formatSourceLabel(context: Context, packageName: String?): String {
             if (packageName.isNullOrEmpty()) return ""
-            return when {
-                packageName.contains(
-                    "youtube.music", ignoreCase = true
-                ) -> context.getString(R.string.media_source_yt_music)
-
-                packageName.contains(
-                    "metrolist", ignoreCase = true
-                ) -> context.getString(R.string.media_source_metrolist)
-
-                else -> context.getString(R.string.media_source_generic)
+            val label = when {
+                packageName.contains("youtube.music", ignoreCase = true) -> R.string.media_source_yt_music
+                packageName.contains("metrolist", ignoreCase = true) -> R.string.media_source_metrolist
+                else -> R.string.media_source_generic
             }
+            return context.getString(label)
         }
     }
 }

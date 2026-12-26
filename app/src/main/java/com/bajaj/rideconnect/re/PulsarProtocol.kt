@@ -1,7 +1,5 @@
 package com.bajaj.rideconnect.re
 
-import java.nio.charset.StandardCharsets
-
 object PulsarProtocol {
 
     private const val OTC_SUFFIX = "10676e-6972-6565-6e69-676e4543544f"
@@ -9,7 +7,7 @@ object PulsarProtocol {
     const val CHAR_TELEMETRY_UUID = "02$OTC_SUFFIX"
     const val CHAR_MEDIA_UUID = "06$OTC_SUFFIX"
     const val CHAR_CONTROLS_UUID = "0a$OTC_SUFFIX"
-    const val CCCD_DESCRIPTOR_UUID: String = "00002902-0000-1000-8000-00805f9b34fb"
+    const val CCCD_DESCRIPTOR_UUID = "00002902-0000-1000-8000-00805f9b34fb"
 
     internal const val MEDIA_BYTES = 105
     internal const val MIN_CONTROL_BYTES = 11
@@ -39,14 +37,7 @@ object PulsarProtocol {
         return frame
     }
 
-    fun buildMediaFrame(
-        title: String?,
-        artist: String?,
-        album: String?,
-        positionSec: Int,
-        durationSec: Int,
-        playbackState: Int
-    ): ByteArray {
+    fun buildMediaFrame(title: String?, artist: String?, album: String?, positionSec: Int, durationSec: Int, playbackState: Int): ByteArray {
         val frame = ByteArray(MEDIA_BYTES)
         frame[0] = 0x01.toByte()
 
@@ -67,24 +58,16 @@ object PulsarProtocol {
         frame[offset + 1] = value.toByte()
     }
 
-    private fun writeUtf8Field(
-        frame: ByteArray,
-        lengthOffset: Int,
-        dataOffset: Int,
-        text: String?
-    ) {
+    private fun writeUtf8Field(frame: ByteArray, lengthOffset: Int, dataOffset: Int, text: String?) {
         if (text.isNullOrEmpty()) return
-        val rawBytes = text.toByteArray(StandardCharsets.UTF_8)
+        val rawBytes = text.toByteArray()
         var len = rawBytes.size.coerceAtMost(MAX_MEDIA_FIELD_BYTES)
-        if (rawBytes.size > MAX_MEDIA_FIELD_BYTES) {
-            while (len > 0 && (rawBytes[len].toInt() and 0xC0) == 0x80) {
-                len--
-            }
+        // Back up to a UTF-8 character boundary if the field cuts through a code point.
+        while (len in 1 until rawBytes.size && (rawBytes[len].toInt() and 0xC0) == 0x80) {
+            len--
         }
         frame[lengthOffset] = len.toByte()
-        if (len > 0) {
-            System.arraycopy(rawBytes, 0, frame, dataOffset, len)
-        }
+        rawBytes.copyInto(frame, destinationOffset = dataOffset, endIndex = len)
     }
 
     data class HandlebarEvent(
@@ -98,7 +81,6 @@ object PulsarProtocol {
         val volumeChanged: Boolean = false,
         val volumeLevel: Int = 0
     ) {
-        fun hasAction(): Boolean =
-            dismissHud || musicPlay || musicPause || musicNext || musicPrev || musicStop || volumeChanged
+        fun hasAction(): Boolean = dismissHud || musicPlay || musicPause || musicNext || musicPrev || musicStop || volumeChanged
     }
 }

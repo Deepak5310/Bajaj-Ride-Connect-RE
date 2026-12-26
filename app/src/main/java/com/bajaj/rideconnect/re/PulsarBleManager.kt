@@ -11,14 +11,12 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -42,10 +40,7 @@ enum class LinkPhase(val label: Int) {
     LINKED(R.string.status_linked)
 }
 
-data class BleConnectionState(
-    val phase: LinkPhase = LinkPhase.STANDBY,
-    val deviceName: String = ""
-) {
+data class BleConnectionState(val phase: LinkPhase = LinkPhase.STANDBY, val deviceName: String = "") {
     val isConnected: Boolean get() = phase == LinkPhase.LINKED
     val busy: Boolean get() = phase == LinkPhase.CONNECTING || phase == LinkPhase.SCANNING
 }
@@ -53,7 +48,7 @@ data class BleConnectionState(
 class PulsarBleManager(context: Context) {
 
     private val context: Context = context.applicationContext
-    private var bluetoothAdapter: BluetoothAdapter? = null
+    private var bluetoothAdapter = this.context.getSystemService(BluetoothManager::class.java)?.adapter
     private var bluetoothGatt: BluetoothGatt? = null
 
     internal val monitor = controlMonitorFactory(this.context)
@@ -78,18 +73,15 @@ class PulsarBleManager(context: Context) {
 
     private val bluetoothStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == BluetoothAdapter.ACTION_STATE_CHANGED) {
-                val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
-                when (state) {
-                    BluetoothAdapter.STATE_ON -> {
-                        Log.i(TAG, "Bluetooth turned ON. Triggering auto-scan/connect...")
-                        startScanOrConnect()
-                    }
-
-                    BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
-                        Log.i(TAG, "Bluetooth turned OFF. Resetting connection state...")
-                        disconnect()
-                    }
+            if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                BluetoothAdapter.STATE_ON -> {
+                    Log.i(TAG, "Bluetooth turned ON. Triggering auto-scan/connect...")
+                    startScanOrConnect()
+                }
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                    Log.i(TAG, "Bluetooth turned OFF. Resetting connection state...")
+                    disconnect()
                 }
             }
         }
@@ -124,38 +116,22 @@ class PulsarBleManager(context: Context) {
     private val prefs = this.context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     init {
-        val manager = this.context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-        manager?.let { this.bluetoothAdapter = it.adapter }
         ContextCompat.registerReceiver(
             this.context, bluetoothStateReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
             ContextCompat.RECEIVER_EXPORTED
         )
     }
 
-    private fun hasConnectPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            ContextCompat.checkSelfPermission(
-                context, Manifest.permission.BLUETOOTH_CONNECT
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            ContextCompat.checkSelfPermission(
-                context, Manifest.permission.BLUETOOTH
-            ) == PackageManager.PERMISSION_GRANTED
-        }
+    private fun hasConnectPermission(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        context.isGranted(Manifest.permission.BLUETOOTH_CONNECT)
+    } else {
+        context.isGranted(Manifest.permission.BLUETOOTH)
     }
 
-    private fun hasScanPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            ContextCompat.checkSelfPermission(
-                context, Manifest.permission.BLUETOOTH_SCAN
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            ContextCompat.checkSelfPermission(
-                context, Manifest.permission.BLUETOOTH_ADMIN
-            ) == PackageManager.PERMISSION_GRANTED && ContextCompat.checkSelfPermission(
-                context, Manifest.permission.ACCESS_FINE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
-        }
+    private fun hasScanPermission(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        context.isGranted(Manifest.permission.BLUETOOTH_SCAN)
+    } else {
+        context.isGranted(Manifest.permission.BLUETOOTH_ADMIN) && context.isGranted(Manifest.permission.ACCESS_FINE_LOCATION)
     }
 
     private fun getDeviceName(device: BluetoothDevice): String? {
@@ -169,14 +145,10 @@ class PulsarBleManager(context: Context) {
     }
 
     // Some clusters omit the service UUID from advertisements. Always verify GATT before linking.
-    private fun hasClusterName(name: String?): Boolean =
-        !name.isNullOrBlank() && CLUSTER_HINTS.any { name.contains(it, ignoreCase = true) }
+    private fun hasClusterName(name: String?): Boolean = !name.isNullOrBlank() && CLUSTER_HINTS.any { name.contains(it, ignoreCase = true) }
 
     private fun getAdapter(): BluetoothAdapter? {
-        if (bluetoothAdapter == null || bluetoothAdapter?.isEnabled != true) {
-            val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-            manager?.let { this.bluetoothAdapter = it.adapter }
-        }
+        if (bluetoothAdapter?.isEnabled != true) { context.getSystemService(BluetoothManager::class.java)?.let { bluetoothAdapter = it.adapter } }
         return bluetoothAdapter
     }
 
@@ -184,27 +156,20 @@ class PulsarBleManager(context: Context) {
 
     private fun openBluetoothSettings(callingContext: Context) {
         try {
-            callingContext.startActivity(
-                Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            callingContext.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
             Log.w(TAG, "Could not launch Bluetooth settings: ${e.message}")
         }
     }
 
     fun requestEnableBluetooth(callingContext: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ContextCompat.checkSelfPermission(
-                callingContext, Manifest.permission.BLUETOOTH_CONNECT
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !callingContext.isGranted(Manifest.permission.BLUETOOTH_CONNECT)) {
             openBluetoothSettings(callingContext)
             return
         }
 
         try {
-            callingContext.startActivity(
-                Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            callingContext.startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: Exception) {
             openBluetoothSettings(callingContext)
         }
@@ -215,6 +180,16 @@ class PulsarBleManager(context: Context) {
         retry.reset()
         scanBeforeDirectRetry = false
         startScanOrConnect()
+    }
+
+    private fun findPairedCluster(adapter: BluetoothAdapter, savedMac: String?): BluetoothDevice? = try {
+        val paired = adapter.bondedDevices.orEmpty()
+        paired.firstOrNull { it.address.equals(savedMac, ignoreCase = true) }
+            ?: paired.firstOrNull { device -> device.uuids?.any { it.uuid == SERVICE_UUID } == true }
+            ?: paired.firstOrNull { hasClusterName(getDeviceName(it)) }
+    } catch (e: SecurityException) {
+        Log.w(TAG, "Could not read paired devices", e)
+        null
     }
 
     fun startScanOrConnect() {
@@ -240,17 +215,10 @@ class PulsarBleManager(context: Context) {
         mainHandler.removeCallbacks(reconnectRunnable)
         val canScan = hasScanPermission()
         val savedMac = prefs.getString(KEY_LAST_MAC, null)
+
         // Skip direct connections for one scan after a failed handshake.
         if (!canScan || !scanBeforeDirectRetry) {
-            val target = try {
-                val paired = adapter.bondedDevices.orEmpty()
-                paired.firstOrNull { it.address.equals(savedMac, ignoreCase = true) }
-                    ?: paired.firstOrNull { device -> device.uuids?.any { it.uuid == SERVICE_UUID } == true }
-                    ?: paired.firstOrNull { hasClusterName(getDeviceName(it)) }
-            } catch (e: SecurityException) {
-                Log.w(TAG, "Could not read paired devices", e)
-                null
-            }
+            val target = findPairedCluster(adapter, savedMac)
             if (target != null) {
                 Log.i(TAG, "Connecting to paired cluster")
                 connect(target.address)
@@ -283,7 +251,7 @@ class PulsarBleManager(context: Context) {
                 else -> ScanSettings.SCAN_MODE_LOW_LATENCY
             }
             val scanSettings = ScanSettings.Builder().setScanMode(mode).build()
-            scanner.startScan(emptyList<ScanFilter>(), scanSettings, scanCallback)
+            scanner.startScan(emptyList(), scanSettings, scanCallback)
             mainHandler.postDelayed(scanTimeoutRunnable, SCAN_TIMEOUT_MS)
         } catch (e: SecurityException) {
             Log.w(TAG, "Scan permission revoked", e)
@@ -337,10 +305,7 @@ class PulsarBleManager(context: Context) {
         val adapter = getAdapter() ?: return
         if (session != null || !hasConnectPermission()) return
         val device = adapter.getRemoteDevice(deviceAddress)
-        _connectionState.value = BleConnectionState(
-            phase = LinkPhase.CONNECTING,
-            deviceName = deviceName ?: getDeviceName(device).orEmpty()
-        )
+        _connectionState.value = BleConnectionState(phase = LinkPhase.CONNECTING, deviceName = deviceName ?: getDeviceName(device).orEmpty())
         session = GattSession(
             start = { step -> startStep(device, step) },
             write = ::writeFrame,
@@ -377,8 +342,7 @@ class PulsarBleManager(context: Context) {
                 Step.SUBSCRIBE -> {
                     val controls = controlChannel ?: return false
                     val cccd = controls.getDescriptor(CCCD_UUID) ?: return false
-                    gatt != null && gatt.setCharacteristicNotification(controls, true) &&
-                        enableCccdNotification(gatt, cccd)
+                    gatt != null && gatt.setCharacteristicNotification(controls, true) && enableCccdNotification(gatt, cccd)
                 }
                 Step.BASELINE -> {
                     val controls = controlChannel ?: return false
@@ -402,10 +366,7 @@ class PulsarBleManager(context: Context) {
                 .setAutoConnectEnabled(false).setTransport(BluetoothDevice.TRANSPORT_LE).build()
             device.connectGatt(settings, ContextCompat.getMainExecutor(context), gattCallback)
         } else {
-            device.connectGatt(
-                context, false, gattCallback, BluetoothDevice.TRANSPORT_LE,
-                BluetoothDevice.PHY_LE_1M_MASK, mainHandler
-            )
+            device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, mainHandler)
         }
     }
 
@@ -449,23 +410,15 @@ class PulsarBleManager(context: Context) {
         _connectionState.value = BleConnectionState(LinkPhase.OFF)
     }
 
-    internal fun syncVolume(level: Int) {
-        session?.controls?.syncAuthoritativeVolume(level)
-    }
+    internal fun syncVolume(level: Int) { session?.controls?.syncAuthoritativeVolume(level) }
 
     fun sendTelemetry(batteryPercent: Int, volumeLevel: Int, isHeadset: Boolean) {
         val link = session?.takeIf { it.ready } ?: return
         telemetrySeq++
-        link.enqueue(
-            CHAR_TELEMETRY_UUID, PulsarProtocol.buildCompactTelemetryFrame(
-                batteryPercent, volumeLevel, isHeadset, telemetrySeq, link.acks
-            )
-        )
+        link.enqueue(CHAR_TELEMETRY_UUID, PulsarProtocol.buildCompactTelemetryFrame(batteryPercent, volumeLevel, isHeadset, telemetrySeq, link.acks))
     }
 
-    internal fun sendMedia(frame: ByteArray) {
-        session?.enqueue(CHAR_MEDIA_UUID, frame)
-    }
+    internal fun sendMedia(frame: ByteArray) { session?.enqueue(CHAR_MEDIA_UUID, frame) }
 
     @Suppress("DEPRECATION")
     private fun writeFrame(uuid: UUID, data: ByteArray): Boolean {
@@ -481,9 +434,7 @@ class PulsarBleManager(context: Context) {
                 BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val status = gatt.writeCharacteristic(
-                    characteristic, data, writeType
-                )
+                val status = gatt.writeCharacteristic(characteristic, data, writeType)
                 status == BluetoothStatusCodes.SUCCESS
             } else {
                 characteristic.value = data
@@ -501,13 +452,9 @@ class PulsarBleManager(context: Context) {
 
     @Throws(SecurityException::class)
     @Suppress("DEPRECATION")
-    private fun enableCccdNotification(
-        gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor
-    ): Boolean {
+    private fun enableCccdNotification(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            gatt.writeDescriptor(
-                descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-            ) == BluetoothStatusCodes.SUCCESS
+            gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothStatusCodes.SUCCESS
         } else {
             descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
             gatt.writeDescriptor(descriptor)
@@ -515,8 +462,7 @@ class PulsarBleManager(context: Context) {
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
-        private fun current(gatt: BluetoothGatt): GattSession? =
-            session?.takeIf { gatt === bluetoothGatt }
+        private fun current(gatt: BluetoothGatt): GattSession? = session?.takeIf { gatt === bluetoothGatt }
 
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             val link = current(gatt) ?: return
@@ -529,9 +475,7 @@ class PulsarBleManager(context: Context) {
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
             // The largest frame must fit in one write without response, including the ATT header.
-            current(gatt)?.complete(
-                Step.MTU, status == BluetoothGatt.GATT_SUCCESS && mtu >= PulsarProtocol.MEDIA_BYTES + 3
-            )
+            current(gatt)?.complete(Step.MTU, status == BluetoothGatt.GATT_SUCCESS && mtu >= PulsarProtocol.MEDIA_BYTES + 3)
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
@@ -542,16 +486,13 @@ class PulsarBleManager(context: Context) {
             val readable = flags and BluetoothGattCharacteristic.PROPERTY_READ != 0
             val notify = flags and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0
             val valid = status == BluetoothGatt.GATT_SUCCESS && readable &&
-                service?.getCharacteristic(CHAR_TELEMETRY_UUID) != null &&
-                service.getCharacteristic(CHAR_MEDIA_UUID) != null
+                service?.getCharacteristic(CHAR_TELEMETRY_UUID) != null && service.getCharacteristic(CHAR_MEDIA_UUID) != null
             Log.i(TAG, "OTC profile valid=$valid controlFlags=$flags")
             if (valid) controlChannel = controls
             link.discovered(valid, poll = !notify)
         }
 
-        override fun onDescriptorWrite(
-            gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int
-        ) {
+        override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
             if (descriptor.uuid == CCCD_UUID && descriptor.characteristic.uuid == CHAR_CONTROLS_UUID) {
                 current(gatt)?.complete(Step.SUBSCRIBE, status == BluetoothGatt.GATT_SUCCESS)
             }
@@ -564,9 +505,7 @@ class PulsarBleManager(context: Context) {
             status: Int
         ) = readControls(gatt, characteristic, value, status)
 
-        private fun readControls(
-            gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray?, status: Int
-        ) {
+        private fun readControls(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray?, status: Int) {
             if (characteristic.uuid == CHAR_CONTROLS_UUID) {
                 val link = current(gatt) ?: return
                 val success = status == BluetoothGatt.GATT_SUCCESS
@@ -581,17 +520,11 @@ class PulsarBleManager(context: Context) {
 
         @Deprecated("Deprecated in Java")
         @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-        override fun onCharacteristicRead(
-            gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int
-        ) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                readControls(gatt, characteristic, characteristic.value, status)
-            }
+        override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) { readControls(gatt, characteristic, characteristic.value, status) }
         }
 
-        override fun onCharacteristicWrite(
-            gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int
-        ) {
+        override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
             current(gatt)?.written(characteristic.uuid, status == BluetoothGatt.GATT_SUCCESS)
         }
 
@@ -599,22 +532,14 @@ class PulsarBleManager(context: Context) {
             gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray
         ) = handleControls(gatt, characteristic, value)
 
-        private fun handleControls(
-            gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray
-        ) {
-            if (characteristic.uuid == CHAR_CONTROLS_UUID) {
-                current(gatt)?.notification(value)?.let { handlebarListener?.invoke(it) }
-            }
+        private fun handleControls(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
+            if (characteristic.uuid == CHAR_CONTROLS_UUID) { current(gatt)?.notification(value)?.let { handlebarListener?.invoke(it) } }
         }
 
         @Deprecated("Deprecated in Java")
         @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-        override fun onCharacteristicChanged(
-            gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic
-        ) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                characteristic.value?.let { handleControls(gatt, characteristic, it) }
-            }
+        override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) { characteristic.value?.let { handleControls(gatt, characteristic, it) } }
         }
     }
 

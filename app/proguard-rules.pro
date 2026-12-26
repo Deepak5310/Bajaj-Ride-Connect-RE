@@ -1,6 +1,4 @@
-# ProGuard / R8 Configuration for My Pulsar (com.bajaj.rideconnect.re)
-
-# Preserve Android framework callbacks invoked via JNI / system binder
+# Keep Android callback entry points through release optimization.
 -keepclassmembers class * extends android.bluetooth.BluetoothGattCallback {
     public <methods>;
 }
@@ -17,10 +15,4 @@
     public <methods>;
 }
 
-# Feather Icons vector graphics
--dontwarn br.com.devsrsouza.compose.icons.**
--dontwarn compose.icons.**
-
-# Optimization & Obfuscation tweaks
 -repackageclasses ''
--allowaccessmodification

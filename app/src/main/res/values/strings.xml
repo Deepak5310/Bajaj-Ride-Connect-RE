@@ -1,14 +1,37 @@
 <resources>
-    <!-- App and cluster -->
     <string name="app_name">My Pulsar</string>
     <string name="cluster_label">Instrument cluster</string>
-
-    <!-- BLE Connection States -->
+    <string name="action_connect_bike">Connect bike</string>
+    <string name="bike_search">Find bike</string>
+    <string name="bike_connection">%1$s &#8226; %2$s</string>
     <string name="status_linked">Connected</string>
     <string name="status_connecting">Connecting</string>
     <string name="status_standby">Ready to pair</string>
+    <string name="status_off">Bluetooth off</string>
+    <string name="status_scanning">Scanning</string>
+    <string name="status_retry">Retry scheduled</string>
+    <string name="status_permission">Scan access needed</string>
 
-    <!-- Now-Playing Media Track & Playback -->
+    <string name="notification_cockpit_title">Pulsar Cockpit</string>
+    <string name="notification_channel_name">Pulsar Cockpit Service</string>
+    <string name="notification_channel_desc">Maintains an active connection to the BLE cluster and HUD overlay</string>
+    <string name="action_exit">Exit</string>
+    <string name="action_confirm_exit">Tap again to exit</string>
+    <string name="toast_service_stopped">Ride Connect stopped</string>
+    <string name="toast_connected">Connected: %1$s</string>
+    <string name="toast_connecting">Connecting to cluster&#8230;</string>
+    <string name="toast_rotate_landscape">Rotate to landscape to view the Cockpit HUD</string>
+
+    <string name="permission_bluetooth_required">Bluetooth permission is required to connect to the cluster</string>
+    <string name="permission_overlay_required">Overlay permission is required for the Cockpit HUD</string>
+    <string name="location_scan_hint">Allow Location in app settings to scan for new bikes. Paired bikes still work.</string>
+    <string name="overlay_unavailable">HUD could not open. Check Display over other apps and reopen My Pulsar.</string>
+    <string name="maps_not_installed">Google Maps is not installed</string>
+    <string name="notification_settings_not_found">Notification settings could not be opened</string>
+    <string name="media_access_required">Media controls</string>
+    <string name="media_grant_access_desc">Allow notification access to control music from the HUD.</string>
+    <string name="media_enable_access">Allow access</string>
+
     <string name="media_no_track">Nothing playing</string>
     <string name="media_open_player">Start music in a player</string>
     <string name="media_status_playing">Playing</string>
@@ -19,45 +42,24 @@
     <string name="media_source_generic">MUSIC</string>
     <string name="media_time_unknown">--:--</string>
 
-    <!-- Permissions & Onboarding -->
-    <string name="media_access_required">Media controls</string>
-    <string name="media_grant_access_desc">Allow notification access to control music from the HUD.</string>
-    <string name="media_enable_access">Allow access</string>
-
-    <!-- Actions & Navigation -->
-    <string name="action_connect_bike">Connect bike</string>
-    <string name="action_exit">Exit</string>
-    <string name="action_confirm_exit">Tap again to exit</string>
-    <string name="toast_service_stopped">Ride Connect stopped</string>
-
-    <!-- User Feedback & Toasts -->
-    <string name="toast_connected">Connected: %1$s</string>
-    <string name="toast_connecting">Connecting to cluster&#8230;</string>
-    <string name="toast_rotate_landscape">Rotate to landscape to view the Cockpit HUD</string>
-    <string name="permission_bluetooth_required">Bluetooth permission is required to connect to the cluster</string>
-    <string name="permission_overlay_required">Overlay permission is required for the Cockpit HUD</string>
-    <string name="maps_not_installed">Google Maps is not installed</string>
-    <string name="notification_settings_not_found">Notification settings could not be opened</string>
-
-    <!-- Foreground Service & Notification Channels -->
-    <string name="notification_cockpit_title">Pulsar Cockpit</string>
-    <string name="status_off">Bluetooth off</string>
-    <string name="status_scanning">Scanning</string>
-    <string name="status_retry">Retry scheduled</string>
-    <string name="bike_connection">%1$s &#8226; %2$s</string>
-    <string name="notification_channel_name">Pulsar Cockpit Service</string>
-    <string name="notification_channel_desc">Maintains an active connection to the BLE cluster and HUD overlay</string>
-
-    <!-- Accessibility & Content Descriptions -->
     <string name="media_action_prev">Previous track</string>
     <string name="media_action_next">Next track</string>
+    <string name="media_play">Play</string>
+    <string name="media_pause">Pause</string>
+    <string name="media_seek">Playback position</string>
+    <string name="cd_album_art">Album artwork</string>
+
     <string name="cd_collapse_hud">Collapse HUD</string>
     <string name="cd_expand_hud">Expand HUD</string>
     <string name="cd_rotate_screen">Rotate to landscape for Cockpit HUD</string>
-    <string name="cd_album_art">Album artwork</string>
-    <string name="overlay_unavailable">HUD could not open. Check Display over other apps and reopen My Pulsar.</string>
-    <string name="location_scan_hint">Allow Location in app settings to scan for new bikes. Paired bikes still work.</string>
-    <string name="status_permission">Scan access needed</string>
+    <string name="cd_pin_hud">Keep HUD open</string>
+    <string name="cd_enable_auto">Enable auto-collapse</string>
+    <string name="hud_pinned">HUD stays open</string>
+    <string name="hud_auto">HUD collapses after 12 seconds</string>
+    <string name="pill_volume">Volume %1$d of 10</string>
+    <string name="pill_battery">Battery %1$d%%</string>
+    <string name="pill_reconnecting">Reconnecting</string>
+
     <string name="ride_settings">Ride settings</string>
     <string name="ride_resume">Auto-resume</string>
     <string name="ride_resume_hint">On bike reconnect</string>
@@ -66,16 +68,5 @@
     <string name="ride_pause">Instant pause on disconnect</string>
     <string name="controls_title">Handlebar diagnostics</string>
     <string name="show_media">Back to music</string>
-    <string name="media_play">Play</string>
-    <string name="media_pause">Pause</string>
-    <string name="media_seek">Playback position</string>
-    <string name="bike_search">Find bike</string>
     <string name="monitor_only">Monitor only</string>
-    <string name="hud_pinned">HUD stays open</string>
-    <string name="hud_auto">HUD collapses after 12 seconds</string>
-    <string name="cd_pin_hud">Keep HUD open</string>
-    <string name="cd_enable_auto">Enable auto-collapse</string>
-    <string name="pill_volume">Volume %1$d of 10</string>
-    <string name="pill_battery">Battery %1$d%%</string>
-    <string name="pill_reconnecting">Reconnecting</string>
 </resources>

@@ -3,10 +3,7 @@ package com.bajaj.rideconnect.re
 import kotlin.math.roundToInt
 
 /** One instance per link. Metadata callbacks can repeat the same frame between progress ticks. */
-internal class ClusterMedia(
-    private val enqueue: (ByteArray) -> Unit,
-    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L }
-) {
+internal class ClusterMedia(private val enqueue: (ByteArray) -> Unit, private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L }) {
     private var lastFrame: ByteArray? = null
     private var lastSentMs = 0L
 
@@ -63,11 +60,7 @@ internal class VolumeSync(initialLevel: Int) {
     }
 }
 
-internal class TrackSkips(
-    private val next: () -> Unit,
-    private val previous: () -> Unit,
-    private val restart: () -> Unit
-) {
+internal class TrackSkips(private val next: () -> Unit, private val previous: () -> Unit, private val restart: () -> Unit) {
     private var lastSkip: Long? = null
     private var lastForward = false
     private var restarted = false
@@ -97,9 +90,7 @@ internal class TrackSkips(
     }
 }
 
-internal fun playbackPositionMs(
-    position: Long, updatedAt: Long, now: Long, speed: Float, playing: Boolean
-): Long {
+internal fun playbackPositionMs(position: Long, updatedAt: Long, now: Long, speed: Float, playing: Boolean): Long {
     if (position < 0) return 0
     if (!playing || updatedAt <= 0 || updatedAt >= now || !speed.isFinite()) return position
     return (position + ((now - updatedAt) * speed).toLong()).coerceAtLeast(0L)
