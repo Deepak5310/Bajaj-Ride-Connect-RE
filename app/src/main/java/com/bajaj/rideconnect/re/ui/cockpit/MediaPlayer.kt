@@ -1,10 +1,5 @@
 package com.bajaj.rideconnect.re.ui.cockpit
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -169,24 +164,6 @@ private fun TrackDetails(track: MediaTrackInfo, artSize: Dp) {
                 )
             }
         }
-    }
-}
-
-@Composable
-internal fun PlaybackBars() {
-    val color = MaterialTheme.colorScheme.primary
-    val pulse = rememberInfiniteTransition(label = "Playback bars")
-    val beat by pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "Beat")
-    Canvas(Modifier.size(13.dp, 11.dp)) {
-        fun bar(index: Int, height: Float) {
-            val x = (index + 0.5f) * size.width / 4f
-            val half = height * size.height * 0.4f
-            drawLine(color, Offset(x, center.y - half), Offset(x, center.y + half), 1.8.dp.toPx(), StrokeCap.Round)
-        }
-        bar(0, 0.25f + 0.48f * beat)
-        bar(1, 1f - 0.65f * beat)
-        bar(2, 0.5f + 0.5f * beat)
-        bar(3, 0.65f - 0.4f * beat)
     }
 }
 

@@ -257,12 +257,17 @@ use the wrapper below or `.\gradlew.bat` on Windows.
 
 ### Android checks
 
+Run the first two checks at both 1x and 0x animator duration scale. Restore the
+original scale after testing.
+
 1. With the cluster disconnected, play a song. Check that the bars keep moving
    for at least five seconds in both the dock and the capsule. Pause and resume
    playback to verify that the bars disappear and return. Reopen the dock and
    check that the timeline catches up immediately.
-2. Toggle Bluetooth off and on without a cluster nearby. Confirm the HUD stays
-   unlinked and allows another connection attempt.
+2. With a paired cluster out of range, turn Bluetooth off. Tap **Connect bike**
+   and accept the prompt. The ring should rotate while connecting and scanning,
+   disappear during retry delays and return on the next attempt. The HUD should
+   stay unlinked and allow a manual retry during the delay.
 3. Play a track for at least five seconds and tap Previous once. Check that
    the player handles one command. Some players restart the current track.
    Revoke notification access and check that the HUD clears the track.

@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -321,7 +320,7 @@ private fun BikeControls(connection: BleConnectionState, onBikeClick: () -> Unit
             ) {
                 Box(Modifier.size(34.dp).background(accent.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
                     Icon(FeatherIcons.Bluetooth, null, Modifier.size(18.dp), tint = accent)
-                    if (connection.busy) { CircularProgressIndicator(Modifier.fillMaxSize(), color = accent, strokeWidth = 2.dp) }
+                    if (connection.busy) ConnectionSpinner(accent)
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
