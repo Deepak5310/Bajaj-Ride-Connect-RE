@@ -12,14 +12,6 @@ internal class RidePlayback<T : Any>(
 
     fun cancelResume() { resumeTarget = null }
 
-    private fun pausePlaying(): T? = playing()?.takeIf(pause)
-
-    fun exit() {
-        linked = false
-        cancelResume()
-        pausePlaying()
-    }
-
     /** Report each link edge once. Initial scans and failed retries never control music. */
     fun update(connected: Boolean, autoResume: Boolean): Boolean {
         if (linked == connected) return false
@@ -29,8 +21,11 @@ internal class RidePlayback<T : Any>(
         if (connected) {
             if (autoResume && target != null && paused() == target) resume(target)
         } else {
-            val session = pausePlaying()
-            if (autoResume) resumeTarget = session
+            val session = playing()
+            if (session != null) {
+                val sent = pause(session)
+                if (sent && autoResume) resumeTarget = session
+            }
         }
         return true
     }

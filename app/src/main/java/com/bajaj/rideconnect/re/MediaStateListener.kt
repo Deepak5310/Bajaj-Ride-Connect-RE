@@ -313,16 +313,6 @@ class MediaStateListener internal constructor(context: Context, private val sett
         if (option == RideOption.RESUME && !enabled) ridePlayback.cancelResume()
     }
 
-    internal fun pauseForExit() {
-        try {
-            val controller = resolveActiveController()
-            ridePlayback.exit()
-            if (controller == null && audioManager?.isMusicActive == true) sendGlobalMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "Could not pause playback on exit", e)
-        }
-    }
-
     fun togglePlayPause() {
         val controller = resolveActiveController()
         val isPlaying = controller?.playbackState?.state == PlaybackState.STATE_PLAYING

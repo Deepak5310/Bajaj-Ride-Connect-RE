@@ -64,12 +64,6 @@ Keep the signing key backed up and use the same key for future updates.
   the service cancels the pending resume.
 - **Link vibration** defaults to on. Connection produces one 35 ms pulse and
   link loss produces two pulses separated by 90 ms.
-- **Exit** in the HUD or service notification cancels auto-resume, pauses music,
-  closes the BLE connection and returns Home. Only explicit exits trigger this.
-  With notification access, the app first looks for a navigation stop action
-  from Google Maps in the current profile. It recognizes the Android Stop action
-  on navigation notifications and common English and Hindi labels. If the action
-  is unavailable, guidance may continue in the background.
 
 ## BLE compatibility and connection
 
@@ -231,8 +225,7 @@ It tests the debug APK and an optimized release copy signed with the runner's
 debug key. Each gets a fresh install. The test waits for the landscape HUD to
 collapse, taps the visible capsule and times the next collapse. It allows
 11.5–15 seconds for the 12-second timer, including input and polling delays.
-It then confirms Exit and checks that the HUD and foreground service disappear.
-Test navigation with a live Maps route and BLE timing with a physical cluster.
+Real BLE timing still needs a physical cluster.
 
 The run summary shows test counts and lint findings. Lint warnings fail the check.
 Download `android-reports` for details or `app-debug` for the debug APK.

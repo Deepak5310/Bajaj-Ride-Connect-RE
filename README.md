@@ -26,10 +26,6 @@ Tap the capsule to expand it or drag it up and down. The dock collapses after
 Playback pauses when the app detects a disconnect. Open **Ride settings** to
 enable auto-resume or turn off connection vibrations.
 
-Confirm **Exit** in the HUD or tap **Exit** in the notification to pause music,
-disconnect the cluster and return Home. My Pulsar also asks Google Maps to end
-navigation when its notification offers a recognized stop action.
-
 Cluster support depends on the Bluetooth profile and firmware. Verify controls
 while parked. See the [technical guide](docs/TECHNICAL.md) for compatibility,
 protocol details, diagnostics and testing.
