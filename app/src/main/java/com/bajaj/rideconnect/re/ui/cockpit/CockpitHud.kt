@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -440,16 +441,21 @@ private fun EdgeTab(
     }
 }
 
-@Preview(name = "Landscape dock", widthDp = 780, heightDp = 360, showBackground = true)
+@Preview(name = "Landscape dock", widthDp = 780, heightDp = 360)
 @Composable
 private fun CockpitHudLandscapePreview() {
     MyPulsarTheme {
-        CockpitHud(
-            modifier = Modifier.fillMaxWidth(0.30f),
-            connection = BleConnectionState(LinkPhase.LINKED),
-            mediaInfo = MediaTrackInfo(title = "Night drive", artist = "City radio", isPlaying = true, totalDuration = "3:20", durationSec = 200),
-            positionSeconds = { 90 }
-        )
+        val screen = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant)
+        BoxWithConstraints(screen, contentAlignment = Alignment.CenterStart) {
+            val dockWidth = (maxWidth * 0.30f).coerceAtLeast(192.dp)
+            Box(Modifier.width(dockWidth)) {
+                CockpitHud(
+                    connection = BleConnectionState(LinkPhase.LINKED),
+                    mediaInfo = MediaTrackInfo(title = "Night drive", artist = "City radio", isPlaying = true, totalDuration = "3:20", durationSec = 200),
+                    positionSeconds = { 90 }
+                )
+            }
+        }
     }
 }
 
