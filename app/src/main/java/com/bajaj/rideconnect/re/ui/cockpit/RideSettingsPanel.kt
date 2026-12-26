@@ -37,10 +37,6 @@ internal fun RideSettingsPanel(hud: HudState, enabled: (RideOption) -> Boolean, 
         for (option in RideOption.entries) {
             SettingSwitch(option.label, stringResource(option.hint), enabled(option)) { onChange(option, it) }
         }
-        Text(
-            stringResource(R.string.ride_pause), style = type.bodySmall, color = colors.secondary,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-        )
         if (onDiagnostics != null) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onDiagnostics).padding(horizontal = 12.dp),
