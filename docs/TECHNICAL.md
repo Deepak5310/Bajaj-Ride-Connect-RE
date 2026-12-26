@@ -86,7 +86,10 @@ service UUID and finally a family or cluster name hint. A scan accepts the saved
 address, the advertised service UUID or a name hint. A match only starts discovery.
 The HUD uses the Bluetooth name when available and falls back to **Instrument cluster**.
 The app saves the Bluetooth address locally only after a successful handshake.
-After a failed handshake the app scans before trying a direct connection again if scanning is allowed.
+After a verified link drops, the app tries the saved address after 3.5 seconds.
+If that handshake fails, it tries the same address once more after 2 seconds.
+This extra attempt does not advance the backoff. A second failure or a failed
+initial handshake schedules a scan if scanning is allowed.
 Scans time out after 20 seconds. The retry delay doubles from 3.5 seconds to a
 60-second cap. Scans switch from low latency to balanced and then low power
 at the cap. A successful link or a manual retry resets the delay.
@@ -244,7 +247,7 @@ use the wrapper below or `.\gradlew.bat` on Windows.
 - `ControlReplayTest` checks seven recorded control frames in polling and notification modes for both variants. `ControlCaptureTest` checks the debug recorder using the same anonymous fixture.
 - `RidePlaybackTest` checks immediate pause, duplicate link events, optional resume and cancellation.
 - `PulsarProtocolTest` checks frame layout, UTF-8 truncation across 2,000 seeded media frames, counter baselines and volume resynchronization.
-- `BatteryReadingTest` checks missing and invalid battery readings. `ReconnectDelayTest` checks the retry cap and manual reset.
+- `BatteryReadingTest` checks missing and invalid battery readings. `ReconnectPolicyTest` checks direct retries, scan fallback, the retry cap and reset.
 - `MediaSyncTest` checks duplicate media suppression, timed volume changes, release pulses and invalid playback timestamps. LCD time fields saturate at 65,535 seconds.
 
 ### Android checks
