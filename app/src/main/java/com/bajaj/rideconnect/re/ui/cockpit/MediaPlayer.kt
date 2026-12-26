@@ -1,8 +1,9 @@
 package com.bajaj.rideconnect.re.ui.cockpit
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.repeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -31,7 +32,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -175,11 +175,9 @@ private fun TrackDetails(track: MediaTrackInfo, artSize: Dp) {
 @Composable
 internal fun PlaybackBars() {
     val color = MaterialTheme.colorScheme.primary
-    // Keep the playback cue, then let the overlay stop drawing while the map is in use.
-    val animation = remember { Animatable(0f) }
-    LaunchedEffect(animation) { animation.animateTo(1f, repeatable(5, tween(520), RepeatMode.Reverse)) }
+    val pulse = rememberInfiniteTransition(label = "Playback bars")
+    val beat by pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "Beat")
     Canvas(Modifier.size(13.dp, 11.dp)) {
-        val beat = animation.value
         fun bar(index: Int, height: Float) {
             val x = (index + 0.5f) * size.width / 4f
             val half = height * size.height * 0.4f

@@ -51,7 +51,7 @@ Keep the signing key backed up and use the same key for future updates.
   **Keep HUD open** in Ride settings disables the timer. The capsule briefly
   shows track changes, link status, volume and a low battery alert at or below
   15% while unplugged.
-- The equalizer settles after a short animation. During playback the one-second
+- The equalizer animates while visible during playback. The one-second
   ticker runs while the timeline is visible or the cluster is linked. Reopening
   the dock refreshes elapsed time. Duplicate media frames within one second share a write.
 - The playing Android session takes priority, followed by the current session
@@ -252,11 +252,10 @@ use the wrapper below or `.\gradlew.bat` on Windows.
 
 ### Android checks
 
-1. With the cluster disconnected, play a song and collapse the dock. After the
-   equalizer and scrolling text settle, compare two
-   `adb shell dumpsys gfxinfo com.bajaj.rideconnect.re` samples five seconds apart.
-   The frame count should stay steady until a visible change. Reopen the dock
-   and check that the timeline catches up immediately.
+1. With the cluster disconnected, play a song. Check that the bars keep moving
+   for at least five seconds in both the dock and the capsule. Pause and resume
+   playback to verify that the bars disappear and return. Reopen the dock and
+   check that the timeline catches up immediately.
 2. Toggle Bluetooth off and on without a cluster nearby. Confirm the HUD stays
    unlinked and allows another connection attempt.
 3. Play a track for at least five seconds and tap Previous once. Check that
