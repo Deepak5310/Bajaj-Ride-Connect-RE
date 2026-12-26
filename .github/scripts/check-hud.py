@@ -13,6 +13,11 @@ def adb(*args):
     return subprocess.check_output(["adb", *args], text=True, timeout=30).strip()
 
 
+def tap(point):
+    x, y = point
+    adb("shell", "input", "tap", str(x), str(y))
+
+
 def wait_for(description, sample, timeout=25):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -23,7 +28,7 @@ def wait_for(description, sample, timeout=25):
     raise TimeoutError(f"Timed out waiting for {description}")
 
 
-def center_of(shape):
+def hud_point(shape, x=0.5, y=0.5):
     windows = adb("shell", "dumpsys", "window", "windows")
     for window in windows.split("Window #"):
         if APP + "}" not in window.partition("\n")[0] or "isVisible=true" not in window:
@@ -33,7 +38,7 @@ def center_of(shape):
             left, top, right, bottom = map(int, bounds.groups())
             width, height = right - left, bottom - top
             if min(width, height) > 0 and (height > width) == (shape == "dock"):
-                return (left + right) // 2, (top + bottom) // 2
+                return left + int(width * x), top + int(height * y)
     return None
 
 
@@ -42,7 +47,7 @@ def check_hud(apk):
     adb("shell", "appops", "set", APP, "SYSTEM_ALERT_WINDOW", "allow")
     adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
-    wait_for("startup", lambda: center_of("dock"))
+    wait_for("startup", lambda: hud_point("dock"))
     pid = adb("shell", "pidof", APP)
 
     # Only tap after two consecutive samples agree on the visible capsule's center.
@@ -50,22 +55,31 @@ def check_hud(apk):
 
     def stable_capsule():
         nonlocal previous
-        current = center_of("capsule")
+        current = hud_point("capsule")
         stable = current == previous
         previous = current
         return current if stable else None
 
-    x, y = wait_for("auto-collapse", stable_capsule)
+    capsule = wait_for("auto-collapse", stable_capsule)
     # Time the second collapse to exclude cold start and first composition.
     started = time.monotonic()
-    adb("shell", "input", "tap", str(x), str(y))
-    wait_for("tap to reopen the dock", lambda: center_of("dock"), timeout=5)
-    wait_for("second collapse", lambda: center_of("capsule"), timeout=16)
+    tap(capsule)
+    wait_for("tap to reopen the dock", lambda: hud_point("dock"), timeout=5)
+    wait_for("second collapse", lambda: hud_point("capsule"), timeout=16)
     elapsed = time.monotonic() - started
     if not 11.5 <= elapsed <= 15:
         raise AssertionError(f"Expected a 12s collapse, observed {elapsed:.2f}s")
     if adb("shell", "pidof", APP) != pid:
         raise AssertionError("HUD process restarted")
+
+    # Tap power at the bottom right, then the center of the confirmation bar.
+    tap(wait_for("stable capsule", stable_capsule, timeout=5))
+    tap(wait_for("exit button", lambda: hud_point("dock", 0.82, 0.90), timeout=5))
+    tap(wait_for("exit confirmation", lambda: hud_point("dock", 0.5, 0.90), timeout=2))
+    wait_for("service shutdown", lambda: "FloatingHudService" not in adb("shell", "dumpsys", "activity", "services", APP), timeout=5)
+    wait_for("overlay removal", lambda: not hud_point("dock") and not hud_point("capsule"), timeout=5)
+    if APP in adb("logcat", "-b", "crash", "-d"):
+        raise AssertionError("App crashed during the HUD check")
     return elapsed
 
 

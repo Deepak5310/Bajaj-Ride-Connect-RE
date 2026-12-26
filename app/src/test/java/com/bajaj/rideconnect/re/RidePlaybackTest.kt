@@ -21,6 +21,26 @@ class RidePlaybackTest {
     )
 
     @Test
+    fun exitPausesEvenWithoutALinkAndNeverArmsResume() {
+        ride.exit()
+        ride.update(true, true)
+        ride.exit()
+        assertFalse(ride.update(false, true))
+        ride.update(true, true)
+        assertEquals(listOf("pause music", "pause music"), commands)
+    }
+
+    @Test
+    fun exitWhilePausedCancelsPendingResumeWithoutAnotherCommand() {
+        ride.update(true, true)
+        ride.update(false, true)
+        playing = null
+        ride.exit()
+        ride.update(true, true)
+        assertEquals(listOf("pause music"), commands)
+    }
+
+    @Test
     fun immediatePauseOnceOnLossEvenWithResumeOff() {
         assertFalse(ride.update(false, false))
         assertTrue(ride.update(true, false))

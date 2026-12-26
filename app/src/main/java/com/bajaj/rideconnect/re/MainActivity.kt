@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
     private fun launchGoogleMaps() {
         try {
             val intent = Intent(Intent.ACTION_VIEW, "google.navigation:q=".toUri()).apply {
-                setPackage("com.google.android.apps.maps")
+                setPackage(MapsNavigation.PACKAGE_NAME)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             startActivity(intent)

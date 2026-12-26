@@ -73,6 +73,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private val pill by lazy { PillPosition(hudPrefs.getFloat(PILL_POSITION, 0.5f)) }
     private val hud by lazy { HudState(hudPrefs) }
     private var isExpanded = true
+    private var exitRequested = false
 
     private lateinit var mediaStateListener: MediaStateListener
     private lateinit var bleManager: PulsarBleManager
@@ -138,7 +139,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP_SERVICE) {
-            stopHud()
+            exitRide()
             return START_NOT_STICKY
         }
         if (!ensureOverlay()) return START_NOT_STICKY
@@ -147,8 +148,8 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         return START_STICKY
     }
 
-    private fun stopHud() {
-        Toast.makeText(this, R.string.toast_service_stopped, Toast.LENGTH_SHORT).show()
+    private fun exitRide() {
+        exitRequested = true
         stopSelf()
     }
 
@@ -252,7 +253,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             onSeek = mediaStateListener::seekToRatio,
             onRequestNotificationPermission = ::openNotificationListenerSettings,
             onBikeClick = { onBikeClick(bleState) },
-            onExitApp = ::stopHud
+            onExitApp = ::exitRide
         )
     }
 
@@ -384,10 +385,23 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         viewModelStore.clear()
 
+        if (exitRequested) {
+            PulsarNotificationService.stopMapsNavigation()
+            mediaStateListener.pauseForExit()
+        }
         if (::deviceStateMonitor.isInitialized) deviceStateMonitor.stop()
         if (::bleManager.isInitialized) bleManager.destroy()
         if (::mediaStateListener.isInitialized) mediaStateListener.destroy()
         removeOverlay()
+        if (exitRequested) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            Toast.makeText(this, R.string.toast_service_stopped, Toast.LENGTH_SHORT).show()
+            try {
+                startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Could not open the home screen", e)
+            }
+        }
         super.onDestroy()
     }
 
