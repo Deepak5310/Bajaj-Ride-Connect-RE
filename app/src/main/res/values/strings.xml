@@ -53,7 +53,6 @@
     <string name="cd_expand_hud">Expand HUD</string>
     <string name="cd_rotate_screen">Rotate to landscape for Cockpit HUD</string>
     <string name="pill_volume">Volume %1$d of 10</string>
-    <string name="pill_battery">Battery %1$d%%</string>
     <string name="pill_reconnecting">Reconnecting</string>
 
     <string name="ride_settings">Ride settings</string>

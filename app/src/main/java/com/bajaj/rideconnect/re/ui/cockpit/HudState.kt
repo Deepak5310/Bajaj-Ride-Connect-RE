@@ -13,7 +13,6 @@ internal const val HUD_COLLAPSE_SECONDS = 12
 internal sealed class PillNotice {
     class Volume(val level: Int) : PillNotice()
     class Track(val title: String) : PillNotice()
-    class Battery(val percent: Int) : PillNotice()
     class Link(val connected: Boolean) : PillNotice()
 
     val duration get() = if (this is Volume) 1_500.milliseconds else 3.seconds
@@ -25,12 +24,6 @@ internal class HudState(private val prefs: SharedPreferences? = null) {
     var pinned by mutableStateOf(prefs?.getBoolean(PINNED, false) == true)
         private set
     var notice by mutableStateOf<PillNotice?>(null)
-        private set
-
-    fun showNotice(value: PillNotice?) {
-        if (notice is PillNotice.Battery && value != null && value !is PillNotice.Battery) return
-        notice = value
-    }
 
     fun collapse(value: Boolean) {
         if (value == collapsed) return

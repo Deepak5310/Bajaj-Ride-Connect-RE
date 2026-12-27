@@ -70,7 +70,6 @@ import com.bajaj.rideconnect.re.RideOption
 import com.bajaj.rideconnect.re.ui.theme.MyPulsarTheme
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ArrowLeft
-import compose.icons.feathericons.Battery
 import compose.icons.feathericons.Bluetooth
 import compose.icons.feathericons.ChevronLeft
 import compose.icons.feathericons.ChevronRight
@@ -133,7 +132,7 @@ internal fun CockpitHud(
     LaunchedEffect(notice) {
         if (notice != null) {
             delay(notice.duration)
-            if (hud.notice === notice) hud.showNotice(null)
+            if (hud.notice === notice) hud.notice = null
         }
     }
 
@@ -141,7 +140,7 @@ internal fun CockpitHud(
     LaunchedEffect(mediaInfo.title, mediaInfo.artist, mediaInfo.isPlaying) {
         if (mediaInfo.isPlaying && mediaInfo.title.isNotBlank()) {
             val current = mediaInfo.title to mediaInfo.artist
-            if (!showDock && previousTrack != null && previousTrack != current) { hud.showNotice(PillNotice.Track(current.first)) }
+            if (!showDock && previousTrack != null && previousTrack != current) hud.notice = PillNotice.Track(current.first)
             previousTrack = current
         }
     }
@@ -231,14 +230,7 @@ private fun DockHeader(hud: HudState, page: DockPage, monitor: ControlMonitor?, 
         else -> R.string.app_name
     }
     Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
-        val battery = hud.notice as? PillNotice.Battery
-        val heading = Modifier.weight(1f).padding(start = 4.dp)
-        if (battery != null) {
-            Row(heading, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(FeatherIcons.Battery, null, Modifier.size(18.dp), tint = colors.error)
-                Text(stringResource(R.string.pill_battery, battery.percent), style = type.labelLarge, color = colors.error)
-            }
-        } else BoxWithConstraints(heading) {
+        BoxWithConstraints(Modifier.weight(1f).padding(start = 4.dp)) {
             val compact = maxWidth < 100.dp
             val showMark = music && !monitorOnly
             val titleStyle = when {
@@ -362,7 +354,6 @@ private fun EdgeTab(
     val label = when (notice) {
         is PillNotice.Volume -> stringResource(R.string.pill_volume, notice.level)
         is PillNotice.Track -> notice.title
-        is PillNotice.Battery -> stringResource(R.string.pill_battery, notice.percent)
         is PillNotice.Link -> stringResource(
             when {
                 notice.connected -> R.string.status_linked
@@ -393,7 +384,6 @@ private fun EdgeTab(
             horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             val accent = when (notice) {
-                is PillNotice.Battery -> colors.error
                 is PillNotice.Link -> if (notice.connected) colors.secondary else colors.error
                 null -> if (connection.isConnected) colors.secondary else colors.primary
                 else -> colors.primary
@@ -404,7 +394,6 @@ private fun EdgeTab(
                 val icon = when (notice) {
                     is PillNotice.Volume -> if (notice.level == 0) FeatherIcons.VolumeX else FeatherIcons.Volume2
                     is PillNotice.Track -> FeatherIcons.Music
-                    is PillNotice.Battery -> FeatherIcons.Battery
                     else -> FeatherIcons.Bluetooth
                 }
                 Icon(icon, null, Modifier.size(17.dp), tint = accent)

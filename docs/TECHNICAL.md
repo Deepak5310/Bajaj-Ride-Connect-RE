@@ -49,8 +49,7 @@ Keep the signing key backed up and use the same key for future updates.
   survive restarts.
 - The 12-second collapse timer stops during touch, seeking, settings and diagnostics.
   **Keep HUD open** in Ride settings disables the timer. The capsule briefly
-  shows track changes, link status and volume. At or below 15% while unplugged,
-  a battery warning takes priority for three seconds in the dock header or capsule.
+  shows track changes, link status and volume.
 - The equalizer animates while visible during playback. The one-second
   ticker runs while the timeline is visible or the cluster is linked. Reopening
   the dock refreshes elapsed time. The timeline accepts seeks only when the player

@@ -16,8 +16,7 @@ import androidx.core.content.ContextCompat
 class DeviceStateMonitor(
     context: Context,
     private val bleManager: PulsarBleManager,
-    private val mediaStateListener: MediaStateListener,
-    private val onLowBattery: (Int) -> Unit
+    private val mediaStateListener: MediaStateListener
 ) {
 
     private val context: Context = context.applicationContext
@@ -37,12 +36,8 @@ class DeviceStateMonitor(
         }
     }
 
-    private fun readBattery(intent: Intent): Boolean {
-        val changed = battery.update(intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1))
-        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
-        battery.lowBatteryAlert(plugged)?.let(onLowBattery)
-        return changed
-    }
+    private fun readBattery(intent: Intent) =
+        battery.update(intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1))
 
     private fun isHeadsetConnected(): Boolean {
         try {

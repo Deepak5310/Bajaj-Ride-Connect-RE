@@ -8,20 +8,14 @@ import org.junit.Test
 
 class BatteryReadingTest {
     @Test
-    fun lowBatteryAlertFiresOnceOnThresholdOrUnplug() {
+    fun lowReadingsOnlyTriggerUpdatesWhenTheGaugeChanges() {
         val battery = BatteryReading()
-        fun alert(percent: Int, plugged: Boolean = false): Int? {
-            battery.update(percent, 100)
-            return battery.lowBatteryAlert(plugged)
-        }
-        assertNull(alert(16))
-        assertEquals(15, alert(15))
-        assertNull(alert(14))
-        assertNull(alert(14, plugged = true))
-        assertEquals(14, alert(14))
-        assertNull(alert(14))
-        assertNull(alert(18))
-        assertEquals(12, alert(12))
+        assertTrue(battery.update(20, 100))
+        assertTrue(battery.update(19, 100))
+        assertFalse(battery.update(15, 100))
+        assertEquals(15, battery.percent)
+        assertFalse(battery.update(0, 100))
+        assertTrue(battery.update(20, 100))
     }
 
     @Test
