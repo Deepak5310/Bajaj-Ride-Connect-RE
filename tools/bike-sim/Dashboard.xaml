@@ -1,0 +1,161 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="My Pulsar  /  Handlebar simulator" Width="1220" Height="648" MinWidth="820" MinHeight="464"
+        WindowStartupLocation="CenterScreen" Background="#0D1015" Foreground="#EFF4FB" FontFamily="Segoe UI"
+        TextOptions.TextFormattingMode="Ideal">
+    <Window.Resources>
+        <SolidColorBrush x:Key="Ice" Color="#79D9FF"/>
+        <LinearGradientBrush x:Key="KeyFace" StartPoint=".48,0" EndPoint=".52,1">
+            <GradientStop Color="#60656D" Offset="0"/><GradientStop Color="#35393F" Offset=".14"/>
+            <GradientStop Color="#292E34" Offset=".65"/><GradientStop Color="#15181C" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="Rim" StartPoint=".3,0" EndPoint=".65,1">
+            <GradientStop Color="#9EA1A5" Offset="0"/><GradientStop Color="#535860" Offset=".4"/>
+            <GradientStop Color="#14171B" Offset=".85"/><GradientStop Color="#30343A" Offset="1"/>
+        </LinearGradientBrush>
+        <Style TargetType="Button">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#EEF4FF"/>
+            <Setter Property="Background" Value="#202733"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Name="Face" CornerRadius="8" Background="{TemplateBinding Background}" BorderThickness="1" BorderBrush="#23FFFFFF">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#98DFFF"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".65"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".44"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="Button" x:Key="Switch" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Fill="#060709" Stroke="#060709" StrokeThickness="6">
+                                <Path.RenderTransform><TranslateTransform Y="4"/></Path.RenderTransform>
+                            </Path>
+                            <Path Name="Cap" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Fill="{StaticResource KeyFace}" Stroke="{StaticResource Rim}" StrokeThickness="1.6"/>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Cap" Property="Stroke" Value="#99DFFA"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Cap" Property="Fill" Value="#146783"/></Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".65"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="TextBlock" x:Key="Small">
+            <Setter Property="FontSize" Value="14"/><Setter Property="Foreground" Value="#A4B1C3"/>
+            <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </Style>
+    </Window.Resources>
+    <Viewbox Stretch="Uniform">
+        <Grid Width="1200" Height="600">
+            <Grid.RowDefinitions><RowDefinition Height="72"/><RowDefinition Height="422"/><RowDefinition Height="106"/></Grid.RowDefinitions>
+            <DockPanel Margin="30,0" LastChildFill="False">
+                <Path Data="M0 22 L10 0 H19 L9 22 Z M14 22 L24 0 H33 L23 22 Z" Fill="{StaticResource Ice}" VerticalAlignment="Center"/>
+                <TextBlock Text="My Pulsar" Margin="12,0,17,0" FontWeight="Bold" FontSize="23" VerticalAlignment="Center"/>
+                <TextBlock Text="Handlebar simulator" Style="{StaticResource Small}" FontSize="16"/>
+                <Button Name="Power" DockPanel.Dock="Right" Width="192" Height="38" ToolTip="Experimental BLE peripheral for My Pulsar"/>
+                <Button Name="Usb" DockPanel.Dock="Right" Width="104" Height="38" Margin="10,0" Background="{StaticResource Ice}" Foreground="#061820">Start USB</Button>
+                <TextBlock Name="Link" DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="15" Margin="8,0,10,0"/>
+                <Ellipse Name="Lamp" DockPanel.Dock="Right" Width="8" Height="8"/>
+            </DockPanel>
+            <Canvas Grid.Row="1" ClipToBounds="True">
+                <Canvas.Background>
+                    <RadialGradientBrush Center=".68,.38" RadiusX=".78" RadiusY=".78">
+                        <GradientStop Color="#333B48" Offset="0"/><GradientStop Color="#171C24" Offset=".62"/><GradientStop Color="#0C0F14" Offset="1"/>
+                    </RadialGradientBrush>
+                </Canvas.Background>
+                <Grid Name="Instrument" Canvas.Left="13" Canvas.Top="3" Width="850" Height="416"/>
+                <!-- Bar, ribbed rubber grip and the left switch housing. -->
+                <Canvas Canvas.Left="852" Canvas.Top="12" Width="348" Height="395">
+                    <Rectangle Canvas.Top="143" Canvas.Left="18" Width="340" Height="85" RadiusX="8" RadiusY="8">
+                        <Rectangle.Fill>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#050608" Offset="0"/><GradientStop Color="#90959E" Offset=".13"/>
+                                <GradientStop Color="#292D32" Offset=".34"/><GradientStop Color="#08090C" Offset=".64"/>
+                                <GradientStop Color="#181E28" Offset=".89"/><GradientStop Color="#050609" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Rectangle.Fill>
+                    </Rectangle>
+                    <Rectangle Canvas.Left="17" Canvas.Top="130" Width="90" Height="110" RadiusX="12" RadiusY="12" Fill="{StaticResource KeyFace}"/>
+                    <Rectangle Canvas.Left="17" Canvas.Top="130" Width="90" Height="110" RadiusX="12" RadiusY="12">
+                        <Rectangle.Fill>
+                            <DrawingBrush TileMode="Tile" Viewport="0,0,9,9" ViewportUnits="Absolute">
+                                <DrawingBrush.Drawing>
+                                    <GeometryDrawing Geometry="M0 0 L9 9 M0 9 L9 0"><GeometryDrawing.Pen><Pen Brush="#88000000" Thickness="2"/></GeometryDrawing.Pen></GeometryDrawing>
+                                </DrawingBrush.Drawing>
+                            </DrawingBrush>
+                        </Rectangle.Fill>
+                    </Rectangle>
+                    <Path Fill="#101216" Stroke="#050608" StrokeThickness="4" Data="M65 109 Q80 94 105 112 V255 Q83 280 66 256 Q53 180 65 109"/>
+                    <Path Fill="#171A1F" Stroke="#06080A" StrokeThickness="4" Data="M275 104 L308 115 Q320 174 306 259 L274 264 Z"/>
+                    <Path Stroke="#080A0E" StrokeThickness="5" Data="M105 56 Q110 25 142 24 L240 29 Q281 31 291 72 Q308 169 283 308 Q279 342 255 346 L125 340 Q94 339 87 306 L76 200 Q74 104 105 56 Z">
+                        <Path.Effect><DropShadowEffect Color="Black" ShadowDepth="12" BlurRadius="22" Opacity=".8"/></Path.Effect>
+                        <Path.Fill>
+                            <LinearGradientBrush StartPoint=".08,.14" EndPoint=".9,.92">
+                                <GradientStop Color="#6A707B" Offset="0"/><GradientStop Color="#32363D" Offset=".23"/>
+                                <GradientStop Color="#22252B" Offset=".65"/><GradientStop Color="#0F1116" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Path.Fill>
+                    </Path>
+                    <Path Fill="{StaticResource Rim}" Opacity=".55" Data="M112 52 Q119 28 146 28 L241 33 Q269 35 281 64 L245 57 L141 52 L97 91 Z"/>
+                    <Path Stroke="#787F89" StrokeThickness="1.5" Opacity=".62" Data="M85 197 L93 99 Q102 76 131 68 L239 68 Q274 70 281 91 L279 225"/>
+                    <Path Fill="#14171B" Stroke="#08090C" StrokeThickness="3" Data="M96 130 L147 80 Q152 76 161 76 H217 Q224 76 232 85 L277 134 V176 L227 229 H146 L95 177 Z"/>
+                    <Button Name="Up" Style="{StaticResource Switch}" Canvas.Left="131" Canvas.Top="80" Width="112" Height="65"
+                            Tag="M8 23 L26 4 Q29 1 36 1 H77 Q83 1 87 6 L105 23 Q111 29 102 34 L62 59 Q56 63 49 59 L9 34 Q2 30 8 23 Z" ToolTip="Volume up · Hold for next">
+                        <Path Stroke="White" StrokeThickness="3.5" Data="M0 12 L13 0 L26 12" Margin="0,0,0,6"/>
+                    </Button>
+                    <Button Name="Back" Style="{StaticResource Switch}" Canvas.Left="101" Canvas.Top="108" Width="75" Height="91"
+                            Tag="M5 12 Q7 1 17 8 L68 39 Q75 44 68 50 L16 83 Q6 88 5 78 Q0 44 5 12 Z" ToolTip="Back to meter menu">
+                        <Path Stroke="White" StrokeThickness="3" StrokeLineJoin="Round" Data="M7 0 L0 6 L7 12 M1 6 H20 Q32 6 32 15 Q32 24 21 24 H9" Margin="0,0,7,0"/>
+                    </Button>
+                    <Button Name="Set" Style="{StaticResource Switch}" Canvas.Left="196" Canvas.Top="108" Width="75" Height="91"
+                            Tag="M70 12 Q68 1 58 8 L7 39 Q0 44 7 50 L59 83 Q69 88 70 78 Q75 44 70 12 Z" ToolTip="Play / pause or select">
+                        <TextBlock Text="SET" FontWeight="Bold" FontStyle="Italic" FontSize="16" Margin="10,0,0,0"/>
+                    </Button>
+                    <Button Name="Down" Style="{StaticResource Switch}" Canvas.Left="131" Canvas.Top="162" Width="112" Height="65"
+                            Tag="M8 39 L49 11 Q56 7 63 11 L104 39 Q111 44 103 50 L91 60 Q88 63 81 63 H31 Q24 63 21 60 L8 50 Q1 44 8 39 Z" ToolTip="Volume down · Hold for previous">
+                        <Path Stroke="White" StrokeThickness="3.5" Data="M0 0 L13 12 L26 0" Margin="0,15,0,0"/>
+                    </Button>
+                    <Path Data="M90 237 L273 243 M96 281 L264 288" Stroke="#08090C" StrokeThickness="2"/>
+                    <Path Data="M91 239 L272 245" Stroke="#494D52"/>
+                    <Path Data="M147 252 H220 L224 275 L142 272 Z" Fill="#101216" Stroke="#525861"/>
+                    <Path Data="M177 259 H166 V256 L158 262 L166 268 V265 H177 Z M189 259 H200 V256 L208 262 L200 268 V265 H189 Z" Stroke="#DADCE0" StrokeThickness="1.4"/>
+                    <Path Fill="#080A0D" Data="M105 285 H213 L211 332 L109 329 Z"/>
+                    <Path Fill="{StaticResource KeyFace}" Stroke="#08090C" StrokeThickness="3" Data="M138 293 H194 L188 337 L137 353 L110 348 L112 306 Z"/>
+                    <Path Data="M115 312 L143 310 L141 347 L113 345 Z M147 306 L158 302 V338 L147 342 Z" Fill="#0A0D12" Stroke="#494C52"/>
+                    <Path Fill="#101216" Stroke="#43464C" Data="M218 296 L267 298 L262 329 L218 331 Z"/>
+                    <Path Data="M228 310 H235 L248 305 V320 L235 315 H228 Z M251 308 Q257 312 251 317" Stroke="#CFD5DF" StrokeThickness="1.8"/>
+                </Canvas>
+            </Canvas>
+            <Grid Grid.Row="2" Margin="30,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="445"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,26,0">
+                    <TextBlock Name="Title" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Name="Artist" Style="{StaticResource Small}" Margin="0,5,0,0"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,20,0">
+                    <TextBlock Name="Event" FontSize="15" Foreground="{StaticResource Ice}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Name="Receipt" Style="{StaticResource Small}" Margin="0,5,0,0"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <TextBlock FontSize="15" Text="↑ ↓   Tap / hold      Space   SET      Esc   Back"/>
+                    <TextBlock Name="Action" Style="{StaticResource Small}" Margin="0,5,0,0"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Viewbox>
+</Window>

@@ -30,4 +30,6 @@ Cluster support depends on the Bluetooth profile and firmware. Verify controls
 while parked. See the [technical guide](docs/TECHNICAL.md) for compatibility,
 protocol details, diagnostics and testing.
 
+Try the [Windows handlebar simulator](tools/bike-sim/) to test music controls without a bike.
+
 Independent project, unaffiliated with Bajaj Auto.
