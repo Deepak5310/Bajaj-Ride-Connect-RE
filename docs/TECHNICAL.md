@@ -53,7 +53,7 @@ Keep the signing key backed up and use the same key for future updates.
   The landscape dock targets 30% of the available width with a 192 dp minimum.
   Portrait shows the capsule. Its relative position, the pin and collapsed state
   survive restarts.
-- The 12-second collapse timer stops during touch, seeking, settings and diagnostics.
+- The 12-second collapse timer stops during touch, seeking, bike selection, settings and diagnostics.
   **Keep HUD open** in Ride settings disables the timer. The capsule briefly
   shows track changes, link status and volume.
 - The equalizer animates while visible during playback. The one-second
@@ -87,15 +87,23 @@ below share its suffix after the first four hex digits. All offsets are zero-bas
 | `0610` | App to cluster | 105 | Now playing |
 | `0a10` | Cluster to app | Typically 20 or 26 | Handlebar input |
 
-Among paired devices the app tries the saved address first, then a cached OTC
-service UUID and finally a family or cluster name hint. A scan accepts the saved
-address, the advertised service UUID or a name hint. A match only starts discovery.
-The HUD uses the Bluetooth name when available and falls back to **Instrument cluster**.
-The app saves the Bluetooth address locally only after a successful handshake.
+Tap the bike row in the landscape dock to open **Bikes**. The first visit with
+Bluetooth on and no saved bikes starts discovery. Otherwise tap **Connect new bike**.
+The list shows devices advertising the OTC service or a matching name, plus
+matching Android pairings. Paired devices can be offline. The address suffix
+helps distinguish similar names. Discovery keeps the current link active.
+
+Selecting a different bike closes the old link and attempts the new handshake.
+The app stores the name and address locally only after a successful baseline
+read. A failed switch offers a retry and leaves the previous default intact.
+Only the last verified address is eligible for automatic connections. Upgrades
+retain the previous single address. Forgetting the default clears auto-connect
+until another selection succeeds. Forgetting a bike leaves Android pairing intact.
+
 After a verified link drops, the app tries the saved address after 3.5 seconds.
 If that handshake fails, it tries the same address once more after 2 seconds.
 This extra attempt does not advance the backoff. A second failure or a failed
-initial handshake schedules a scan if scanning is allowed.
+initial handshake schedules an address-filtered scan if scanning is allowed.
 Scans time out after 20 seconds. The retry delay doubles from 3.5 seconds to a
 60-second cap. Scans switch from low latency to balanced and then low power
 at the cap. A successful link or a manual retry resets the delay.
@@ -259,6 +267,7 @@ use the wrapper below or `.\gradlew.bat` on Windows.
 - `RidePlaybackTest` checks immediate pause, duplicate link events, optional resume and cancellation.
 - `PulsarProtocolTest` checks frame layout, UTF-8 truncation across 2,000 seeded media frames, counter baselines and volume resynchronization.
 - `BatteryReadingTest` checks missing and invalid battery readings. `ReconnectPolicyTest` checks direct retries, scan fallback, the retry cap and reset.
+- `BikeListTest` checks migration, duplicate names, selection, failed switches, discovery and forgetting the default.
 - `MediaSyncTest` checks duplicate media suppression, timed volume changes, release pulses and invalid playback timestamps. LCD time fields saturate at 65,535 seconds.
 
 ### Android checks
@@ -270,10 +279,10 @@ original scale after testing.
    for at least five seconds in both the dock and the capsule. Pause and resume
    playback to verify that the bars disappear and return. Reopen the dock and
    check that the timeline catches up immediately.
-2. With a paired cluster out of range, turn Bluetooth off. Tap **Connect bike**
-   and accept the prompt. The ring should rotate while connecting and scanning,
-   disappear during retry delays and return on the next attempt. The HUD should
-   stay unlinked and allow a manual retry during the delay.
+2. With a saved cluster out of range, turn Bluetooth off. Tap **Connect bike**
+   then **Turn on Bluetooth** and accept the prompt. Check that the saved row
+   shows retries. Tap **Connect new bike**, stop the scan and scan again.
+   Other paired bikes should require selection. Close the panel to resume retries.
 3. Play a track for at least five seconds and tap Previous once. Check that
    the player handles one command. Some players restart the current track.
    Revoke notification access and check that the HUD clears the track.

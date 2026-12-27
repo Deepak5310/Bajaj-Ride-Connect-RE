@@ -44,7 +44,8 @@ Windows advertising has been tested. An end-to-end Android BLE connection
 has yet to be verified. Use USB for repeatable media control tests.
 
 Use a Bluetooth adapter with peripheral support. Turn on both radios, stop USB,
-click **Start BLE (experimental)**, then open My Pulsar and tap **Connect bike**. Keep the phone
+click **Start BLE (experimental)**, then tap the bike row in My Pulsar.
+Choose **Connect new bike** if needed and select the simulator. Keep the phone
 unlocked for scanning. On Android 10 and 11 enable Location and grant the app
 location permission. If scanning still yields no results, use USB.
 

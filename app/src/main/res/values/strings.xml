@@ -10,6 +10,7 @@
     <string name="status_off">Bluetooth off</string>
     <string name="status_scanning">Scanning</string>
     <string name="status_retry">Retry scheduled</string>
+    <string name="status_failed">Connection failed</string>
     <string name="status_permission">Scan access needed</string>
 
     <string name="notification_cockpit_title">Pulsar Cockpit</string>
@@ -18,13 +19,32 @@
     <string name="action_exit">Exit</string>
     <string name="action_confirm_exit">Tap again to exit</string>
     <string name="toast_service_stopped">Ride Connect stopped</string>
-    <string name="toast_connected">Connected: %1$s</string>
-    <string name="toast_connecting">Connecting to cluster&#8230;</string>
     <string name="toast_rotate_landscape">Rotate to landscape to view the Cockpit HUD</string>
+
+    <string name="bikes_title">Bikes</string>
+    <string name="bikes_saved">Saved</string>
+    <string name="bikes_nearby">Nearby</string>
+    <string name="bikes_paired">Paired with phone</string>
+    <string name="bikes_add">Connect new bike</string>
+    <string name="bikes_scan_again">Scan again</string>
+    <string name="bikes_stop">Stop scan</string>
+    <string name="bikes_enable">Turn on Bluetooth</string>
+    <string name="bikes_location">Turn on Location</string>
+    <string name="bikes_allow">Allow scan access</string>
+    <string name="bikes_hint">Turn on the bike’s Bluetooth and keep it nearby.</string>
+    <string name="bikes_empty">No nearby bikes found</string>
+    <string name="bikes_failed">Scan unavailable</string>
+    <string name="bike_retry">Failed · Tap to retry</string>
+    <string name="bike_connect">Connect</string>
+    <string name="bike_auto">Auto-connect</string>
+    <string name="bike_forget">Forget %1$s?</string>
+    <string name="bike_forget_hint">Removes it from this app only. Android pairing stays intact.</string>
+    <string name="bike_remove">Forget bike</string>
+    <string name="bike_cancel">Cancel</string>
 
     <string name="permission_bluetooth_required">Bluetooth permission is required to connect to the cluster</string>
     <string name="permission_overlay_required">Overlay permission is required for the Cockpit HUD</string>
-    <string name="location_scan_hint">Allow Location in app settings to scan for new bikes. Paired bikes still work.</string>
+    <string name="location_scan_hint">Allow Location to find nearby bikes. Saved and paired bikes can still connect.</string>
     <string name="overlay_unavailable">HUD could not open. Check Display over other apps and reopen My Pulsar.</string>
     <string name="maps_not_installed">Google Maps is not installed</string>
     <string name="notification_settings_not_found">Notification settings could not be opened</string>

@@ -98,7 +98,7 @@ data class MediaTrackInfo(
     val canSeek: Boolean get() = seekSupported && durationSec > 0
 }
 
-private enum class DockPage { MUSIC, SETTINGS, DIAGNOSTICS }
+private enum class DockPage { MUSIC, SETTINGS, DIAGNOSTICS, BIKES }
 
 @Composable
 internal fun CockpitHud(
@@ -119,7 +119,7 @@ internal fun CockpitHud(
     onSkipPrevious: () -> Unit = {},
     onSeek: (Float) -> Unit = {},
     onRequestNotificationPermission: () -> Unit = {},
-    onBikeClick: () -> Unit = {},
+    bikePanel: @Composable () -> Unit = {},
     onExitApp: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -186,9 +186,12 @@ internal fun CockpitHud(
                     .clip(RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp)).background(MaterialTheme.colorScheme.background)
                     .statusBarsPadding().padding(horizontal = 10.dp)
             ) {
-                DockHeader(hud, page, monitor) { page = if (page == DockPage.SETTINGS) DockPage.MUSIC else DockPage.SETTINGS }
+                DockHeader(hud, page, monitor) {
+                    page = if (page == DockPage.MUSIC || page == DockPage.DIAGNOSTICS) DockPage.SETTINGS else DockPage.MUSIC
+                }
                 Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp))) {
                     when (page) {
+                        DockPage.BIKES -> bikePanel()
                         DockPage.DIAGNOSTICS if monitor != null -> monitor.Panel()
                         DockPage.SETTINGS -> RideSettingsPanel(
                             hud, optionEnabled, onRideOptionChange,
@@ -203,7 +206,7 @@ internal fun CockpitHud(
                         }
                     }
                 }
-                BikeControls(connection, onBikeClick, onExitApp)
+                if (page != DockPage.BIKES) BikeControls(connection, { page = DockPage.BIKES }, onExitApp)
             }
         } else {
             EdgeTab(isLandscape, connection, mediaInfo, notice, onPillDrag, onPillDragEnd) {
@@ -224,6 +227,7 @@ private fun DockHeader(hud: HudState, page: DockPage, monitor: ControlMonitor?, 
     val monitorOnly = monitor?.monitorOnly == true
     val music = page == DockPage.MUSIC
     val title = when {
+        page == DockPage.BIKES -> R.string.bikes_title
         monitorOnly -> R.string.monitor_only
         page == DockPage.SETTINGS -> R.string.ride_settings
         page == DockPage.DIAGNOSTICS -> R.string.controls_title
@@ -246,11 +250,11 @@ private fun DockHeader(hud: HudState, page: DockPage, monitor: ControlMonitor?, 
             }
         }
         IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
-            val label = if (page == DockPage.SETTINGS) R.string.show_media else R.string.ride_settings
+            val label = if (music || page == DockPage.DIAGNOSTICS) R.string.ride_settings else R.string.show_media
             Icon(
                 when (page) {
                     DockPage.MUSIC -> FeatherIcons.Settings
-                    DockPage.SETTINGS -> FeatherIcons.X
+                    DockPage.SETTINGS, DockPage.BIKES -> FeatherIcons.X
                     DockPage.DIAGNOSTICS -> FeatherIcons.ArrowLeft
                 },
                 stringResource(label),
@@ -327,9 +331,7 @@ private fun BikeControls(connection: BleConnectionState, onBikeClick: () -> Unit
                         modifier = Modifier.basicMarquee()
                     )
                 }
-                if (connection.phase == LinkPhase.OFF || connection.phase == LinkPhase.STANDBY) {
-                    Icon(FeatherIcons.ChevronRight, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
-                }
+                Icon(FeatherIcons.ChevronRight, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
             }
             IconButton(onClick = { confirm = true }, modifier = Modifier.size(48.dp)) {
                 Icon(FeatherIcons.Power, stringResource(R.string.action_exit), Modifier.size(20.dp), colors.onSurfaceVariant)
@@ -358,6 +360,7 @@ private fun EdgeTab(
             when {
                 notice.connected -> R.string.status_linked
                 connection.phase == LinkPhase.OFF -> R.string.status_off
+                connection.phase == LinkPhase.STANDBY -> R.string.status_standby
                 else -> R.string.pill_reconnecting
             }
         )

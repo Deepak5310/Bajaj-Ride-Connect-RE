@@ -42,6 +42,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.bajaj.rideconnect.re.ui.cockpit.BikePanel
 import com.bajaj.rideconnect.re.ui.cockpit.CockpitHud
 import com.bajaj.rideconnect.re.ui.cockpit.HudState
 import com.bajaj.rideconnect.re.ui.cockpit.PillNotice
@@ -252,7 +253,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             onSkipPrevious = mediaStateListener::skipPrevious,
             onSeek = mediaStateListener::seekToRatio,
             onRequestNotificationPermission = ::openNotificationListenerSettings,
-            onBikeClick = { onBikeClick(bleState) },
+            bikePanel = { BikePanel(bleManager, bleState, ::requestBikeAccess) },
             onExitApp = ::stopHud
         )
     }
@@ -265,21 +266,12 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         if (expanded && !mediaStateListener.mediaTrackInfo.value.hasPermission) { mediaStateListener.refreshMediaSessions() }
     }
 
-    private fun onBikeClick(state: BleConnectionState) {
+    private fun requestBikeAccess() {
         when {
-            state.isConnected -> {
-                val name = state.deviceName.ifBlank { getString(R.string.cluster_label) }
-                Toast.makeText(this, getString(R.string.toast_connected, name), Toast.LENGTH_SHORT).show()
-            }
-            state.phase == LinkPhase.PERMISSION -> {
-                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-            state.busy -> Toast.makeText(this, state.phase.label, Toast.LENGTH_SHORT).show()
             !bleManager.isBluetoothEnabled() -> bleManager.requestEnableBluetooth(this)
-            else -> {
-                Toast.makeText(this, R.string.toast_connecting, Toast.LENGTH_SHORT).show()
-                bleManager.retryNow()
-            }
+            bleManager.bikes.value.discovery == Discovery.LOCATION_OFF ->
+                startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            else -> startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 

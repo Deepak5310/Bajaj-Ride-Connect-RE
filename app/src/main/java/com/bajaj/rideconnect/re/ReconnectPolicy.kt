@@ -9,11 +9,7 @@ internal class ReconnectPolicy {
     val atLimit: Boolean get() = delay == MAX_MS
     val isBackingOff: Boolean get() = delay > INITIAL_MS
 
-    fun directAddress(saved: String?, canScan: Boolean, paired: () -> String?): String? {
-        if (attempt == Attempt.SCAN && canScan) return null
-        if ((attempt == Attempt.RECONNECT || attempt == Attempt.QUICK_RETRY) && !saved.isNullOrEmpty()) return saved
-        return paired() ?: saved?.takeUnless { canScan }
-    }
+    fun shouldScan(canScan: Boolean): Boolean = attempt == Attempt.SCAN && canScan
 
     fun next(phase: LinkPhase): Long {
         // A power-cycled cluster can reconnect before its GATT service is ready.

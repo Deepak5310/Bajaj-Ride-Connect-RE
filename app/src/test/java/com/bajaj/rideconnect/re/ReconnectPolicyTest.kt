@@ -2,7 +2,6 @@ package com.bajaj.rideconnect.re
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -10,34 +9,33 @@ class ReconnectPolicyTest {
     private val retry = ReconnectPolicy()
 
     @Test
-    fun linkLossRetriesTheVerifiedAddressOnceBeforeScanning() {
+    fun linkLossRetriesDirectlyOnceBeforeScanning() {
         assertEquals(3500L, retry.next(LinkPhase.LINKED))
-        assertEquals("saved", retry.directAddress("saved", true) { "other" })
+        assertFalse(retry.shouldScan(true))
         assertEquals(2000L, retry.next(LinkPhase.CONNECTING))
-        assertEquals("saved", retry.directAddress("saved", true) { null })
+        assertFalse(retry.shouldScan(true))
         assertEquals(7000L, retry.next(LinkPhase.CONNECTING))
-        assertNull(retry.directAddress("saved", true) { "other" })
+        assertTrue(retry.shouldScan(true))
         assertEquals(14000L, retry.next(LinkPhase.SCANNING))
-        assertEquals("paired", retry.directAddress("saved", true) { "paired" })
+        assertFalse(retry.shouldScan(true))
     }
 
     @Test
     fun resetClearsTheQuickRetryAndColdFailuresStillScan() {
         retry.next(LinkPhase.LINKED)
         retry.reset()
-        assertNull(retry.directAddress("saved", true) { null })
+        assertFalse(retry.shouldScan(true))
         assertEquals(3500L, retry.next(LinkPhase.CONNECTING))
-        assertNull(retry.directAddress("saved", true) { "paired" })
+        assertTrue(retry.shouldScan(true))
         retry.reset()
-        assertEquals("paired", retry.directAddress(null, true) { "paired" })
+        assertFalse(retry.shouldScan(true))
     }
 
     @Test
     fun missingScanPermissionStillAllowsDirectConnections() {
         retry.next(LinkPhase.CONNECTING)
-        assertEquals("paired", retry.directAddress(null, false) { "paired" })
-        assertEquals("saved", retry.directAddress("saved", false) { null })
-        assertNull(retry.directAddress(null, false) { null })
+        assertFalse(retry.shouldScan(false))
+        assertTrue(retry.shouldScan(true))
     }
 
     @Test
