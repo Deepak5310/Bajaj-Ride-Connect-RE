@@ -5,7 +5,7 @@ import subprocess
 import time
 from pathlib import Path
 
-APP = "com.bajaj.rideconnect.re"
+NAMESPACE = "com.bajaj.rideconnect.re"
 FRAME = re.compile(r"mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 
 
@@ -23,10 +23,10 @@ def wait_for(description, sample, timeout=25):
     raise TimeoutError(f"Timed out waiting for {description}")
 
 
-def center_of(shape):
+def center_of(app, shape):
     windows = adb("shell", "dumpsys", "window", "windows")
     for window in windows.split("Window #"):
-        if APP + "}" not in window.partition("\n")[0] or "isVisible=true" not in window:
+        if app + "}" not in window.partition("\n")[0] or "isVisible=true" not in window:
             continue
         bounds = FRAME.search(window)
         if bounds:
@@ -37,20 +37,19 @@ def center_of(shape):
     return None
 
 
-def check_hud(apk):
-    adb("install", "-g", apk)
-    adb("shell", "appops", "set", APP, "SYSTEM_ALERT_WINDOW", "allow")
-    adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+def check_hud(app):
+    adb("shell", "appops", "set", app, "SYSTEM_ALERT_WINDOW", "allow")
+    adb("shell", "am", "start", "-W", "-n", f"{app}/{NAMESPACE}.MainActivity")
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
-    wait_for("startup", lambda: center_of("dock"))
-    pid = adb("shell", "pidof", APP)
+    wait_for("startup", lambda: center_of(app, "dock"))
+    pid = adb("shell", "pidof", app)
 
     # Only tap after two consecutive samples agree on the visible capsule's center.
     previous = None
 
     def stable_capsule():
         nonlocal previous
-        current = center_of("capsule")
+        current = center_of(app, "capsule")
         stable = current == previous
         previous = current
         return current if stable else None
@@ -59,12 +58,12 @@ def check_hud(apk):
     # Time the second collapse to exclude cold start and first composition.
     started = time.monotonic()
     adb("shell", "input", "tap", str(x), str(y))
-    wait_for("tap to reopen the dock", lambda: center_of("dock"), timeout=5)
-    wait_for("second collapse", lambda: center_of("capsule"), timeout=16)
+    wait_for("tap to reopen the dock", lambda: center_of(app, "dock"), timeout=5)
+    wait_for("second collapse", lambda: center_of(app, "capsule"), timeout=16)
     elapsed = time.monotonic() - started
     if not 11.5 <= elapsed <= 15:
         raise AssertionError(f"Expected a 12s collapse, observed {elapsed:.2f}s")
-    if adb("shell", "pidof", APP) != pid:
+    if adb("shell", "pidof", app) != pid:
         raise AssertionError("HUD process restarted")
     return elapsed
 
@@ -97,15 +96,15 @@ def main():
         adb("shell", "wm", "set-user-rotation", "lock", "1")
         wait_for("landscape", lambda: "-land-" in adb("shell", "am", "get-config"), timeout=15)
 
+        stage = "side-by-side install"
+        adb("install", "-g", Path(os.environ["RUNNER_TEMP"]) / "release-test.apk")
+        adb("install", "-g", "app/build/outputs/apk/debug/app-debug.apk")
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
             print("### HUD checks on Android 11\n", file=summary)
-            for stage, apk in (
-                ("Debug", "app/build/outputs/apk/debug/app-debug.apk"),
-                ("Optimized release", Path(os.environ["RUNNER_TEMP"]) / "release-test.apk"),
-            ):
-                elapsed = check_hud(apk)
+            for stage, app in (("Debug", NAMESPACE + ".debug"), ("Optimized release", NAMESPACE)):
+                elapsed = check_hud(app)
                 print(f"- {stage} passed. Auto-collapse after {elapsed:.2f}s.", file=summary)
-                adb("uninstall", APP)
+                adb("uninstall", app)
     except Exception as error:
         print(f"::error::{stage}: {error}")
         collect_failure()

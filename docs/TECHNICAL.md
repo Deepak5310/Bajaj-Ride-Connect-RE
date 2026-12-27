@@ -13,7 +13,13 @@ versions and [Android CI](../.github/workflows/build.yml) for the build environm
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Use `.\gradlew.bat` on Windows. Launch the app manually. Android 12 and later
+Use `.\gradlew.bat` on Windows. **My Pulsar Debug** (`com.bajaj.rideconnect.re.debug`)
+installs alongside **My Pulsar** (`com.bajaj.rideconnect.re`). The debug icon has
+a blue background. Each app has separate permissions, settings and saved bike data.
+Exit one HUD before opening the other to avoid overlapping controls and competing
+Bluetooth connections.
+
+Launch the app manually. Android 12 and later
 require Nearby devices access to scan and connect. On Android 10 and 11,
 location access enables scanning. The floating dock needs **Display over other apps**.
 Notification access lets the app follow active media sessions. On Android 13 and
@@ -198,7 +204,7 @@ including volume and HUD dismissal, are blocked. Touch controls, battery sync an
   **Demo** shows synthetic packets. Neither sends commands. Real bike presses still work
   during replay unless Monitor only is enabled.
 - **Clear recording** removes the saved trace. For offline analysis, copy the debug preferences
-  with `adb shell run-as com.bajaj.rideconnect.re cat shared_prefs/handlebar.xml`.
+  with `adb shell run-as com.bajaj.rideconnect.re.debug cat shared_prefs/handlebar.xml`.
   The capture contains elapsed milliseconds, B (baseline) or N (update) and hex bytes
   from `0a10`. The recorder omits notification text and Bluetooth addresses.
 
@@ -229,7 +235,8 @@ It runs JVM tests and lint for both variants, builds both APKs and checks ZIP
 integrity, alignment, debuggability, debug signing and the release R8 mapping.
 CI caches a clean Android 11 emulator snapshot before installing the app.
 It tests the debug APK and an optimized release copy signed with the runner's
-debug key. Each gets a fresh install. The test waits for the landscape HUD to
+debug key. It installs both APKs side by side and tests each HUD separately.
+The test waits for the landscape HUD to
 collapse, taps the visible capsule and times the next collapse. It allows
 11.5–15 seconds for the 12-second timer, including input and polling delays.
 Real BLE timing still needs a physical cluster.
