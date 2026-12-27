@@ -2,6 +2,7 @@ package com.bajaj.rideconnect.re.ui.cockpit
 
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExitTransition
@@ -43,6 +44,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -67,6 +69,7 @@ import com.bajaj.rideconnect.re.LinkPhase
 import com.bajaj.rideconnect.re.PillPosition
 import com.bajaj.rideconnect.re.R
 import com.bajaj.rideconnect.re.RideOption
+import com.bajaj.rideconnect.re.retrySeconds
 import com.bajaj.rideconnect.re.ui.theme.MyPulsarTheme
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ArrowLeft
@@ -269,7 +272,22 @@ private fun DockHeader(hud: HudState, page: DockPage, monitor: ControlMonitor?, 
 }
 
 @Composable
-private fun BleConnectionState.title(): String = deviceName.ifBlank {
+internal fun BleConnectionState.statusText(): String {
+    val deadline = retryAtMs ?: return stringResource(label)
+    var remaining by remember(deadline) { mutableLongStateOf(deadline - SystemClock.uptimeMillis()) }
+    LaunchedEffect(deadline) {
+        while (remaining > 0) {
+            // Align with the handler deadline even after a late frame or reopening the HUD.
+            delay(((remaining - 1) % 1_000 + 1).milliseconds)
+            remaining = deadline - SystemClock.uptimeMillis()
+        }
+    }
+    return if (remaining > 0) stringResource(R.string.retry_countdown, retrySeconds(remaining))
+    else stringResource(R.string.pill_reconnecting)
+}
+
+@Composable
+private fun BleConnectionState.title(): String = if (phase == LinkPhase.RETRY) stringResource(label) else deviceName.ifBlank {
     stringResource(
         when {
             isConnected -> R.string.cluster_label
@@ -307,31 +325,36 @@ private fun BikeControls(connection: BleConnectionState, onBikeClick: () -> Unit
             }
         } else {
             val accent = if (connection.isConnected) colors.secondary else colors.primary
-            val active = connection.isConnected || connection.busy
+            val retrying = connection.phase == LinkPhase.RETRY
+            val feedback = retrying || connection.phase == LinkPhase.FAILED
             Row(
                 Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(16.dp))
                     .clickable(onClick = onBikeClick).padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (feedback) 6.dp else 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.size(34.dp).background(accent.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(if (feedback) 28.dp else 34.dp).background(accent.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
                     Icon(FeatherIcons.Bluetooth, null, Modifier.size(18.dp), tint = accent)
                     if (connection.busy) ConnectionSpinner(accent)
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
-                        connection.title(), style = MaterialTheme.typography.labelLarge,
+                        connection.title(), style = if (retrying) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
                         color = colors.onSurface, maxLines = 1, modifier = Modifier.basicMarquee()
                     )
                     Text(
-                        stringResource(connection.phase.label),
+                        connection.statusText(),
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (active) accent else colors.onSurfaceVariant,
+                        color = when {
+                            connection.phase == LinkPhase.FAILED -> colors.error
+                            connection.isConnected || connection.busy || retrying -> accent
+                            else -> colors.onSurfaceVariant
+                        },
                         maxLines = 1,
                         modifier = Modifier.basicMarquee()
                     )
                 }
-                Icon(FeatherIcons.ChevronRight, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+                if (!feedback) Icon(FeatherIcons.ChevronRight, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
             }
             IconButton(onClick = { confirm = true }, modifier = Modifier.size(48.dp)) {
                 Icon(FeatherIcons.Power, stringResource(R.string.action_exit), Modifier.size(20.dp), colors.onSurfaceVariant)
@@ -367,7 +390,7 @@ private fun EdgeTab(
         null -> when {
             playing -> track.title
             connection.isConnected -> connection.title()
-            else -> stringResource(connection.phase.label)
+            else -> connection.statusText()
         }
     }
     Surface(

@@ -6,10 +6,20 @@
     <string name="bike_connection">%1$s &#8226; %2$s</string>
     <string name="status_linked">Connected</string>
     <string name="status_connecting">Connecting</string>
+    <string name="status_checking">Checking bike…</string>
     <string name="status_standby">Ready to pair</string>
     <string name="status_off">Bluetooth off</string>
     <string name="status_scanning">Scanning</string>
     <string name="status_retry">Retry scheduled</string>
+    <string name="retry_countdown">Retry in %1$ds</string>
+    <string name="status_no_response">Bike not responding</string>
+    <string name="status_not_found">Bike not found</string>
+    <string name="status_link_lost">Connection lost</string>
+    <string name="status_setup_failed">Bike setup failed</string>
+    <string name="status_controls_failed">Controls unavailable</string>
+    <string name="status_sync_failed">Sync failed</string>
+    <string name="status_incompatible">Incompatible cluster</string>
+    <string name="status_location">Location required</string>
     <string name="status_failed">Connection failed</string>
     <string name="status_permission">Scan access needed</string>
 
@@ -34,7 +44,7 @@
     <string name="bikes_hint">Turn on the bike’s Bluetooth and keep it nearby.</string>
     <string name="bikes_empty">No nearby bikes found</string>
     <string name="bikes_failed">Scan unavailable</string>
-    <string name="bike_retry">Failed · Tap to retry</string>
+    <string name="bike_retry">Tap to retry</string>
     <string name="bike_connect">Connect</string>
     <string name="bike_auto">Auto-connect</string>
     <string name="bike_forget">Forget %1$s?</string>

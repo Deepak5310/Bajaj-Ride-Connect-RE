@@ -1,5 +1,7 @@
 package com.bajaj.rideconnect.re
 
+internal fun retrySeconds(remainingMs: Long): Long = (remainingMs.coerceAtLeast(0) + 999) / 1_000
+
 internal class ReconnectPolicy {
     private enum class Attempt { NORMAL, RECONNECT, QUICK_RETRY, SCAN }
 

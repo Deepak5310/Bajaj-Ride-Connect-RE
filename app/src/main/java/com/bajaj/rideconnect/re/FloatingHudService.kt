@@ -177,7 +177,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
         lifecycleScope.launch {
             bleManager.connectionState.collect { state ->
-                val status = getString(state.phase.label)
+                val status = getString(state.label)
                 val text = if (state.deviceName.isBlank()) status else getString(R.string.bike_connection, state.deviceName, status)
                 ServiceCompat.startForeground(
                     this@FloatingHudService, NOTIFICATION_ID,

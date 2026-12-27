@@ -94,9 +94,11 @@ internal fun BikePanel(manager: PulsarBleManager, connection: BleConnectionState
         val message = when {
             off -> R.string.status_off
             searching -> R.string.status_scanning
+            bikes.discovery == Discovery.LOCATION_OFF -> R.string.status_location
+            access != null -> R.string.status_permission
             bikes.discovery == Discovery.FAILED -> R.string.bikes_failed
             bikes.discovery == Discovery.FINISHED && bikes.nearby.isEmpty() -> R.string.bikes_empty
-            else -> access
+            else -> null
         }
         val sections = listOf(R.string.bikes_nearby to bikes.nearby, R.string.bikes_paired to bikes.paired, R.string.bikes_saved to bikes.saved)
         LazyColumn(Modifier.weight(1f).fillMaxWidth().background(colors.surface, RoundedCornerShape(18.dp))) {
@@ -171,8 +173,7 @@ private fun BikeRow(
     val enabled = connection.phase != LinkPhase.OFF && connection.phase != LinkPhase.PERMISSION &&
         !linked && !(active && connection.phase == LinkPhase.CONNECTING)
     val status = when {
-        failed -> R.string.bike_retry
-        active -> connection.phase.label
+        active -> connection.label
         preferred -> R.string.bike_auto
         else -> R.string.bike_connect
     }
@@ -191,6 +192,10 @@ private fun BikeRow(
             Text(bike.label(), Modifier.basicMarquee(), style = type.labelLarge, color = colors.onSurface, maxLines = 1)
             Text(stringResource(R.string.bike_connection, stringResource(status), bike.address.takeLast(5)),
                 Modifier.basicMarquee(), style = type.bodySmall, color = accent, maxLines = 1)
+            if (failed || (active && connection.phase == LinkPhase.RETRY)) {
+                val action = if (failed) stringResource(R.string.bike_retry) else connection.statusText()
+                Text(action, style = type.labelMedium, color = colors.primary)
+            }
         }
         if (forget != null) IconButton(onClick = forget, modifier = Modifier.size(48.dp)) {
             Icon(FeatherIcons.Trash2, stringResource(R.string.bike_forget, bike.label()), Modifier.size(18.dp), tint = colors.onSurfaceVariant)

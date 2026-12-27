@@ -15,7 +15,7 @@ class GattSessionTest {
     private val telemetry = UUID.fromString(PulsarProtocol.CHAR_TELEMETRY_UUID)
     private val steps = mutableListOf<Step>()
     private val writes = mutableListOf<Pair<UUID, Byte>>()
-    private val failures = mutableListOf<String>()
+    private val failures = mutableListOf<GattSession.Failure>()
     private var timeout: Long? = null
     private var connections = 0
     private var scheduledPolls = 0
@@ -209,6 +209,26 @@ class GattSessionTest {
     }
 
     @Test
+    fun incompatibleRequiresASuccessfulResponseWithUnsupportedCapabilities() {
+        for (success in listOf(false, true)) {
+            newLink().apply {
+                complete(Step.CONNECT, true)
+                mtuChanged(success, PulsarProtocol.MEDIA_BYTES + 2)
+            }
+            newLink().apply {
+                complete(Step.CONNECT, true)
+                mtuChanged(true, PulsarProtocol.MEDIA_BYTES + 3)
+                discovered(success, poll = false, compatible = false)
+            }
+        }
+        assertEquals(
+            listOf(LinkDetail.SETUP_FAILED, LinkDetail.SETUP_FAILED, LinkDetail.INCOMPATIBLE, LinkDetail.INCOMPATIBLE),
+            failures.map { it.detail }
+        )
+        assertEquals(0, connections)
+    }
+
+    @Test
     fun everySetupTimeoutRejectsLateCallbacks() {
         for (step in Step.entries) {
             val link = newLink()
@@ -221,6 +241,7 @@ class GattSessionTest {
             assertNull(timeout)
         }
         assertEquals(Step.entries.size, failures.size)
+        assertTrue(failures.all { it.detail == LinkDetail.NO_RESPONSE })
         assertEquals(0, connections)
     }
 
@@ -235,7 +256,7 @@ class GattSessionTest {
         link.complete(Step.DISCOVER, true)
         link.complete(Step.SUBSCRIBE, false)
         link.baseline(baseline, true)
-        assertEquals(2, failures.size)
+        assertEquals(listOf(LinkDetail.SETUP_FAILED, LinkDetail.CONTROLS_FAILED), failures.map { it.detail })
         assertEquals(0, connections)
     }
 
@@ -283,7 +304,7 @@ class GattSessionTest {
         link.written(media, false)
         assertEquals(listOf(media to 1.toByte(), media to 2.toByte()), writes)
         link.written(media, false)
-        assertEquals(1, failures.size)
+        assertEquals(LinkDetail.SYNC_FAILED, failures.single().detail)
         assertFalse(link.ready)
     }
 

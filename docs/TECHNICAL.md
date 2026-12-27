@@ -108,6 +108,13 @@ Scans time out after 20 seconds. The retry delay doubles from 3.5 seconds to a
 60-second cap. Scans switch from low latency to balanced and then low power
 at the cap. A successful link or a manual retry resets the delay.
 
+The HUD and **Bikes** show the reason for a failure. A countdown appears only
+for scheduled retries and uses the same uptime deadline as the Bluetooth handler.
+An unsuccessful manual switch shows **Tap to retry** instead. The initial link
+shows **Checking bike** while the app verifies the cluster. A timeout reports
+**Bike not responding**. Only a successful MTU or service discovery response
+that fails the compatibility checks reports **Incompatible cluster**.
+
 1. Connect over BLE and request MTU 247. The media frame plus ATT header requires
    at least 108 bytes. One read-only setup negotiated 146.
 2. Discover the service and all three characteristics. Telemetry and media must

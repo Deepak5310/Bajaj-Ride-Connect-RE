@@ -9,6 +9,12 @@ class ReconnectPolicyTest {
     private val retry = ReconnectPolicy()
 
     @Test
+    fun countdownRoundsUpAndNeverGoesNegative() {
+        val remaining = listOf(60_000L, 3_500L, 3_001L, 3_000L, 1L, 0L, -250L)
+        assertEquals(listOf(60L, 4L, 4L, 3L, 1L, 0L, 0L), remaining.map(::retrySeconds))
+    }
+
+    @Test
     fun linkLossRetriesDirectlyOnceBeforeScanning() {
         assertEquals(3500L, retry.next(LinkPhase.LINKED))
         assertFalse(retry.shouldScan(true))

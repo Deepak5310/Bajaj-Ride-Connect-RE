@@ -8,12 +8,13 @@ internal class GattSession(
     private val write: (UUID, ByteArray) -> Boolean,
     private val setTimeout: (Long?) -> Unit,
     private val onReady: () -> Unit,
-    private val onFailure: (String) -> Unit,
+    private val onFailure: (Failure) -> Unit,
     private val monitor: ControlMonitor? = null,
     private val onPollStarted: () -> Unit = {},
     private val onAck: () -> Unit = {}
 ) {
     enum class Step { CONNECT, MTU, DISCOVER, SUBSCRIBE, BASELINE }
+    data class Failure(val detail: LinkDetail, val message: String)
 
     val controls = ControlDecoder()
     val acks = ControlAcks()
@@ -36,11 +37,25 @@ internal class GattSession(
     private fun begin(step: Step) {
         waitingFor = step
         setTimeout(if (step == Step.CONNECT) 15_000L else 5_000L)
-        if (!start(step)) fail("Could not start $step")
+        if (!start(step)) fail(step.failure(), "Could not start $step")
     }
 
-    fun discovered(success: Boolean, poll: Boolean) {
+    private fun Step.failure() = when (this) {
+        Step.CONNECT -> LinkDetail.CONNECT_FAILED
+        Step.MTU, Step.DISCOVER -> LinkDetail.SETUP_FAILED
+        Step.SUBSCRIBE, Step.BASELINE -> LinkDetail.CONTROLS_FAILED
+    }
+
+    fun mtuChanged(success: Boolean, mtu: Int) {
+        if (closed || waitingFor != Step.MTU) return
+        // The media frame and ATT header must fit in a single write.
+        if (success && mtu < PulsarProtocol.MEDIA_BYTES + 3) return fail(LinkDetail.INCOMPATIBLE, "MTU too small: $mtu")
+        complete(Step.MTU, success)
+    }
+
+    fun discovered(success: Boolean, poll: Boolean, compatible: Boolean = true) {
         if (closed || waitingFor != Step.DISCOVER) return
+        if (success && !compatible) return fail(LinkDetail.INCOMPATIBLE, "Missing required OTC capabilities")
         polling = poll
         complete(Step.DISCOVER, success)
     }
@@ -48,7 +63,7 @@ internal class GattSession(
     fun complete(step: Step, success: Boolean) {
         if (closed || waitingFor != step) return
         if (!success) {
-            fail("Failed at $step")
+            fail(step.failure(), "Failed at $step")
             return
         }
         val next = when (step) {
@@ -87,7 +102,7 @@ internal class GattSession(
         pollDue = false
         reading = true
         setTimeout(1_500L)
-        if (!start(Step.BASELINE)) return fail("Could not read controls")
+        if (!start(Step.BASELINE)) return fail(LinkDetail.CONTROLS_FAILED, "Could not read controls")
         onPollStarted()
     }
 
@@ -96,7 +111,7 @@ internal class GattSession(
         reading = false
         setTimeout(null)
         if (!success || data == null || data.size < PulsarProtocol.MIN_CONTROL_BYTES) {
-            fail("Failed control read")
+            fail(LinkDetail.CONTROLS_FAILED, "Failed control read")
             return null
         }
         // Alternate under load so neither telemetry nor a due control read can starve.
@@ -140,7 +155,7 @@ internal class GattSession(
             active = null
             if (pollDue) poll() else drain()
         } else if (task.retry) {
-            fail("Write failed twice for $uuid")
+            fail(LinkDetail.SYNC_FAILED, "Write failed twice for $uuid")
         } else {
             send(Write(uuid, pending[uuid] ?: task.frame, retry = true))
         }
@@ -149,14 +164,14 @@ internal class GattSession(
     fun timeout() {
         // The callback has no sequence number. Never reuse a timed-out link for another write.
         if (closed) return
-        if (reading) return fail("Control read timed out")
+        if (reading) return fail(LinkDetail.NO_RESPONSE, "Control read timed out")
         val operation = waitingFor ?: active?.uuid ?: return
-        fail("Timeout waiting for $operation")
+        fail(LinkDetail.NO_RESPONSE, "Timeout waiting for $operation")
     }
 
-    private fun fail(reason: String) {
+    private fun fail(detail: LinkDetail, message: String) {
         closed = true
         setTimeout(null)
-        onFailure(reason)
+        onFailure(Failure(detail, message))
     }
 }

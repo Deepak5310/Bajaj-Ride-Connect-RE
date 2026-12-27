@@ -22,6 +22,7 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -53,7 +54,29 @@ enum class LinkPhase(val label: Int) {
     LINKED(R.string.status_linked)
 }
 
-data class BleConnectionState(val phase: LinkPhase = LinkPhase.STANDBY, val deviceName: String = "", val address: String = "") {
+enum class LinkDetail(val label: Int) {
+    CHECKING(R.string.status_checking),
+    CONNECT_FAILED(R.string.status_failed),
+    NO_RESPONSE(R.string.status_no_response),
+    NOT_FOUND(R.string.status_not_found),
+    LINK_LOST(R.string.status_link_lost),
+    SETUP_FAILED(R.string.status_setup_failed),
+    CONTROLS_FAILED(R.string.status_controls_failed),
+    SYNC_FAILED(R.string.status_sync_failed),
+    INCOMPATIBLE(R.string.status_incompatible),
+    SCAN_FAILED(R.string.bikes_failed),
+    LOCATION_OFF(R.string.status_location),
+    SCAN_PERMISSION(R.string.status_permission)
+}
+
+data class BleConnectionState(
+    val phase: LinkPhase = LinkPhase.STANDBY,
+    val deviceName: String = "",
+    val address: String = "",
+    val detail: LinkDetail? = null,
+    val retryAtMs: Long? = null
+) {
+    val label: Int get() = detail?.label ?: phase.label
     val isConnected: Boolean get() = phase == LinkPhase.LINKED
     val busy: Boolean get() = phase == LinkPhase.CONNECTING || phase == LinkPhase.SCANNING
 }
@@ -107,13 +130,14 @@ class PulsarBleManager(context: Context) {
         if (connectionState.value.phase == LinkPhase.RETRY) startScanOrConnect()
     }
 
-    private fun scheduleReconnect(phase: LinkPhase) {
+    private fun scheduleReconnect(phase: LinkPhase, detail: LinkDetail) {
         val target = bikes.value.preferred ?: return
         mainHandler.removeCallbacks(reconnectRunnable)
-        _connectionState.value = BleConnectionState(LinkPhase.RETRY, target.name, target.address)
         val delay = retry.next(phase)
+        val deadline = SystemClock.uptimeMillis() + delay
+        _connectionState.value = BleConnectionState(LinkPhase.RETRY, target.name, target.address, detail, deadline)
         Log.i(TAG, "Retry in ${delay}ms")
-        mainHandler.postDelayed(reconnectRunnable, delay)
+        mainHandler.postAtTime(reconnectRunnable, deadline)
     }
 
     init {
@@ -203,8 +227,15 @@ class PulsarBleManager(context: Context) {
             _connectionState.value = BleConnectionState()
             return
         }
-        if (retry.shouldScan(hasScanPermission())) startScan(target) else connect(target)
+        when {
+            !retry.shouldScan(hasScanPermission()) -> connect(target)
+            locationOff() -> scheduleReconnect(LinkPhase.SCANNING, LinkDetail.LOCATION_OFF)
+            else -> startScan(target)
+        }
     }
+
+    private fun locationOff() = Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
+        !context.getSystemService(LocationManager::class.java).isLocationEnabled
 
     internal fun discoverBikes() {
         if (bikes.value.discovery == Discovery.SEARCHING || !isBluetoothEnabled()) return
@@ -212,8 +243,7 @@ class PulsarBleManager(context: Context) {
         _bikes.value = bikes.value.copy(nearby = emptyList(), paired = pairedBikes())
         val blocked = when {
             !hasConnectPermission() || !hasScanPermission() -> Discovery.PERMISSION
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.S && !context.getSystemService(LocationManager::class.java).isLocationEnabled ->
-                Discovery.LOCATION_OFF
+            locationOff() -> Discovery.LOCATION_OFF
             else -> null
         }
         if (blocked != null) _bikes.value = bikes.value.copy(discovery = blocked) else startScan(null)
@@ -302,7 +332,11 @@ class PulsarBleManager(context: Context) {
     private fun finishScan(result: Discovery) {
         stopScan()
         if (picking) _bikes.value = bikes.value.copy(discovery = result)
-        else scheduleReconnect(LinkPhase.SCANNING)
+        else scheduleReconnect(LinkPhase.SCANNING, when (result) {
+            Discovery.FINISHED -> LinkDetail.NOT_FOUND
+            Discovery.PERMISSION -> LinkDetail.SCAN_PERMISSION
+            else -> LinkDetail.SCAN_FAILED
+        })
     }
 
     private fun stopScan() {
@@ -341,7 +375,7 @@ class PulsarBleManager(context: Context) {
                     putString(BikeList.LAST, bike.address)
                     verified.saved.forEach { putString(BikeList.PREFIX + it.address, it.name) }
                 }
-                _connectionState.value = _connectionState.value.copy(phase = LinkPhase.LINKED)
+                _connectionState.value = BleConnectionState(LinkPhase.LINKED, name, bike.address)
             },
             onFailure = ::recover,
             onPollStarted = { mainHandler.postDelayed(pollControls, CONTROL_INTERVAL_MS) },
@@ -392,12 +426,15 @@ class PulsarBleManager(context: Context) {
         }
     }
 
-    private fun recover(reason: String) {
-        Log.w(TAG, reason)
+    private fun recover(failure: GattSession.Failure) {
+        Log.w(TAG, failure.message)
         val current = connectionState.value
         cleanupGattConnection()
-        if (bikes.value.retryAfterLoss(current.address)) scheduleReconnect(current.phase)
-        else if (!picking) _connectionState.value = current.copy(phase = LinkPhase.FAILED)
+        when {
+            !hasConnectPermission() -> _connectionState.value = BleConnectionState(LinkPhase.PERMISSION)
+            bikes.value.retryAfterLoss(current.address) -> scheduleReconnect(current.phase, failure.detail)
+            !picking -> _connectionState.value = current.copy(phase = LinkPhase.FAILED, detail = failure.detail)
+        }
     }
 
     private fun cleanupGattConnection() {
@@ -485,15 +522,18 @@ class PulsarBleManager(context: Context) {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             val link = current(gatt) ?: return
             if (status != BluetoothGatt.GATT_SUCCESS || newState == BluetoothProfile.STATE_DISCONNECTED) {
-                recover("Disconnected (status=$status)")
+                val detail = if (link.ready) LinkDetail.LINK_LOST else LinkDetail.CONNECT_FAILED
+                recover(GattSession.Failure(detail, "Disconnected (status=$status)"))
             } else if (newState == BluetoothProfile.STATE_CONNECTED) {
+                if (connectionState.value.phase == LinkPhase.CONNECTING) {
+                    _connectionState.value = connectionState.value.copy(detail = LinkDetail.CHECKING)
+                }
                 link.complete(Step.CONNECT, true)
             }
         }
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
-            // The largest frame must fit in one write without response, including the ATT header.
-            current(gatt)?.complete(Step.MTU, status == BluetoothGatt.GATT_SUCCESS && mtu >= PulsarProtocol.MEDIA_BYTES + 3)
+            current(gatt)?.mtuChanged(status == BluetoothGatt.GATT_SUCCESS, mtu)
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
@@ -505,11 +545,12 @@ class PulsarBleManager(context: Context) {
             val notify = flags and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0
             val telemetry = service?.getCharacteristic(CHAR_TELEMETRY_UUID)?.properties ?: 0
             val media = service?.getCharacteristic(CHAR_MEDIA_UUID)?.properties ?: 0
-            val valid = status == BluetoothGatt.GATT_SUCCESS && readable &&
+            val compatible = readable &&
                 gattWriteType(telemetry, preferNoResponse = false) != null && gattWriteType(media, preferNoResponse = true) != null
-            Log.i(TAG, "OTC profile valid=$valid controlFlags=$flags")
-            if (valid) controlChannel = controls
-            link.discovered(valid, poll = !notify)
+            val success = status == BluetoothGatt.GATT_SUCCESS
+            Log.i(TAG, "OTC discovery status=$status compatible=$compatible controlFlags=$flags")
+            if (success && compatible) controlChannel = controls
+            link.discovered(success, poll = !notify, compatible = compatible)
         }
 
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
