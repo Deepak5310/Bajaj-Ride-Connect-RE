@@ -120,6 +120,7 @@ class MediaStateListener internal constructor(context: Context, private val sett
         handler.removeCallbacks(progressTicker)
         val controller = activeController ?: return
         activeController = null
+        skips.reset()
         try {
             controller.unregisterCallback(controllerCallback)
         } catch (e: RuntimeException) {
@@ -332,17 +333,13 @@ class MediaStateListener internal constructor(context: Context, private val sett
 
     fun skipNext() = dispatchTransportAction(KeyEvent.KEYCODE_MEDIA_NEXT) { skipToNext() }
 
-    private fun MediaController.seekablePositionMs(): Long? {
-        val state = playbackState ?: return null
-        if (!state.supportsSeeking) return null
-        return calculateCurrentPositionMs(state)
-    }
+    private fun PlaybackState?.seekablePositionMs() = if (supportsSeeking) calculateCurrentPositionMs(this) else null
 
     fun skipPrevious() = dispatchTransportAction(KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
         // YouTube Music otherwise interprets Previous mid-track as restart.
         val controller = activeController
         if (controller != null && controller.packageName.endsWith(".youtube.music") &&
-            (controller.seekablePositionMs() ?: 0L) >= 3_000L
+            (controller.playbackState.seekablePositionMs() ?: 0L) >= 3_000L
         ) seekTo(0L)
         skipToPrevious()
     }
@@ -397,10 +394,10 @@ class MediaStateListener internal constructor(context: Context, private val sett
         }
 
         when {
-            ev.musicNext || ev.musicPrev -> skips.dispatch(
-                ev.musicNext, SystemClock.uptimeMillis(),
-                if (ev.musicPrev) resolveActiveController()?.seekablePositionMs() else null
-            )
+            ev.musicNext || ev.musicPrev -> {
+                val state = if (ev.musicPrev) resolveActiveController()?.playbackState else null
+                skips.dispatch(ev.musicNext, SystemClock.elapsedRealtime(), state.seekablePositionMs(), state?.lastPositionUpdateTime ?: 0L)
+            }
             ev.musicPlay -> dispatchTransportAction(KeyEvent.KEYCODE_MEDIA_PLAY) { play() }
             ev.musicPause -> dispatchTransportAction(KeyEvent.KEYCODE_MEDIA_PAUSE) { pause() }
             ev.musicStop -> dispatchTransportAction(KeyEvent.KEYCODE_MEDIA_STOP) { stop() }

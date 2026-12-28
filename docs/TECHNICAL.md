@@ -199,8 +199,11 @@ Both notifications and polling require a change in the cluster's volume nibble.
 A repeated level cannot undo a phone volume change, even when a media counter advances.
 Android supplies the actual stream range. The app rounds between
 that range and the cluster's ten steps. Fast taps can coalesce between reads.
-On one 15-step stream, five decreases from 9/10 produced 14, 12, 11, 9, 8 and
-6 including the starting level. A release at 1/10 left the stream at 2/15.
+In three recorded bursts all 12 nonzero levels matched Android volume writes.
+For example, the cluster reported 7, 6, 4, 3, 2 and Android applied 11, 9, 6,
+5, 3 on a 15-step stream. The trace cannot distinguish a level skipped by
+the cluster from one that changed between polls. The app applies the latest
+absolute level once. A release at 1/10 left the stream at 2/15.
 Other profiles can mute from level 1 after a downward step. The app waits
 500 ms for Android volume feedback and filters zero for 1.2 seconds after a rise.
 
@@ -209,10 +212,13 @@ Other profiles can mute from level 1 after a downward step. The app waits
 Handlebar skips require 2.8 seconds between commands in the
 same direction and 500 ms when changing direction. For a seekable track at
 0:05 or later, Down seeks to zero. Another Down in the opening five seconds
-selects Previous after a 500 ms duplicate guard. Players without seeking support
-receive Previous directly. HUD taps bypass these guards. HUD Previous always
-requests Previous. For YouTube Music at 0:03 or later, the app seeks to zero
-before sending Previous.
+selects Previous after a 500 ms duplicate guard. During the 2.8-second guard,
+a position last updated at or before the preceding skip or restart can still
+belong to the old playback state. Down then requests Previous. A fresh seek
+still uses the five-second rule. Changing players or links resets the guard.
+Players without seeking support receive Previous directly. HUD taps bypass
+these guards. HUD Previous always requests Previous. For YouTube Music at
+0:03 or later, the app seeks to zero before sending Previous.
 
 In a recorded session, four SET taps produced Pause, Play, Pause, Play. A Down
 hold at 1:43 restarted the current item at 0:00. Down holds in the opening

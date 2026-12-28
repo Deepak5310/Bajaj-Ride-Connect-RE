@@ -70,18 +70,24 @@ internal class TrackSkips(private val next: () -> Unit, private val previous: ()
         restarted = false
     }
 
-    fun dispatch(forward: Boolean, now: Long, seekablePositionMs: Long? = null) {
+    fun dispatch(forward: Boolean, now: Long, seekablePositionMs: Long? = null, positionUpdatedAt: Long = 0L) {
         val last = lastSkip
-        val quietPeriod = if (lastForward != forward || restarted) 500L else 2_800L
+        val quietPeriod = if (lastForward != forward || restarted) 500L else REPEAT_GUARD_MS
         if (last != null && now - last < quietPeriod) return
+        // A rapid Down can arrive before the player publishes the new track or seek position.
+        val stalePosition = last != null && positionUpdatedAt <= last && now - last < REPEAT_GUARD_MS
         lastForward = forward
         lastSkip = now
-        restarted = !forward && seekablePositionMs != null && seekablePositionMs >= 5_000L
+        restarted = !forward && !stalePosition && seekablePositionMs != null && seekablePositionMs >= 5_000L
         when {
             forward -> next()
             restarted -> restart()
             else -> previous()
         }
+    }
+
+    private companion object {
+        const val REPEAT_GUARD_MS = 2_800L
     }
 }
 

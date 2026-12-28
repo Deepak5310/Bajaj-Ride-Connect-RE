@@ -151,6 +151,28 @@ class MediaSyncTest {
     }
 
     @Test
+    fun rapidDownIgnoresOnlyPositionsPredatingTheLastSkipOrRestart() {
+        val commands = mutableListOf<String>()
+        val skips = TrackSkips({ commands.add("next") }, { commands.add("previous") }) { commands.add("restart") }
+        skips.dispatch(true, 1_000)
+        skips.dispatch(false, 1_499, 61_000, 900)
+        skips.dispatch(false, 1_500, 61_000, 900)
+        assertEquals(listOf("next", "previous"), commands)
+
+        skips.dispatch(true, 2_100)
+        skips.dispatch(false, 2_700, 5_000, 2_600)
+        skips.dispatch(false, 3_300, 5_600, 2_600)
+        assertEquals(listOf("next", "previous", "next", "restart", "previous"), commands)
+
+        skips.dispatch(true, 4_000)
+        skips.dispatch(false, 6_800, 6_000, 0)
+        assertEquals("restart", commands.last())
+        skips.reset()
+        skips.dispatch(false, 6_900, 6_000, 0)
+        assertEquals(listOf("restart", "restart"), commands.takeLast(2))
+    }
+
+    @Test
     fun previousCounterWrapAndDuplicateProduceOneCommand() {
         val commands = mutableListOf<String>()
         val skips = TrackSkips({ commands.add("next") }, { commands.add("previous") }) { error("Unexpected restart") }

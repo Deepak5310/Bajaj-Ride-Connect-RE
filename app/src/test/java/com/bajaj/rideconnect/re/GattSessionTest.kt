@@ -138,6 +138,42 @@ class GattSessionTest {
     }
 
     @Test
+    fun recordedVolumeBurstsKeepEveryObservedLevelWhileWritesArePending() {
+        val link = newLink()
+        val frame = "0000000000000101010000000000000000FFFFFF000000000000".hexToByteArray()
+        link.startPolling(frame)
+        val volume = VolumeSync(8)
+        val scale = VolumeScale(0, 15)
+        val phoneSteps = mutableListOf<Int>()
+        // Relative timestamps and absolute levels from three recorded tap bursts.
+        val samples = listOf(
+            0L to 7, 279L to 6, 544L to 4, 781L to 0, 1028L to 3, 1271L to 2, 1538L to 0,
+            6346L to 3, 6611L to 4, 6870L to 6, 7258L to 0,
+            11829L to 5, 12103L to 4, 12375L to 2, 12629L to 1, 13170L to 0
+        )
+        for ((time, level) in samples) {
+            link.enqueue(media, byteArrayOf(1))
+            link.poll()
+            link.enqueue(telemetry, byteArrayOf(2))
+            link.written(media, true)
+            frame[0] = level.toByte()
+            val event = link.polled(frame, true)
+            if (event != null) {
+                assertTrue(event.volumeChanged)
+                assertTrue(volume.fromCluster(event.volumeLevel, time) { phoneSteps.add(scale.step(it, volume.level)) })
+                link.controls.syncAuthoritativeVolume(volume.level)
+            }
+            link.poll()
+            link.written(telemetry, true)
+            assertNull(link.polled(frame, true))
+        }
+        assertEquals(listOf(11, 9, 6, 5, 3, 5, 6, 9, 8, 6, 3, 2), phoneSteps)
+        assertEquals(1, volume.level)
+        assertEquals(samples.size * 2, scheduledPolls)
+        assertTrue(failures.isEmpty())
+    }
+
+    @Test
     fun eightHoursOfReadOnlyControlsAndTelemetryPreserveEveryObservedEdge() {
         val link = pollingLink()
         val input = baseline.copyOf()
