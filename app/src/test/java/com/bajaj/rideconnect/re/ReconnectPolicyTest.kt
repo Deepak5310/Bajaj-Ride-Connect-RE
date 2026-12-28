@@ -1,12 +1,30 @@
 package com.bajaj.rideconnect.re
 
+import android.os.Build
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReconnectPolicyTest {
-    private val retry = ReconnectPolicy()
+    private val retry = ReconnectPolicy(Build.VERSION_CODES.S)
+
+    @Test
+    fun android10And11RetryDirectlyEvenWithLocationGranted() {
+        for (sdk in listOf(Build.VERSION_CODES.Q, Build.VERSION_CODES.R)) {
+            val policy = ReconnectPolicy(sdk)
+            assertEquals(3500L, policy.next(LinkPhase.CONNECTING))
+            assertFalse(policy.shouldScan(true))
+            policy.reset()
+            assertEquals(3500L, policy.next(LinkPhase.LINKED))
+            assertEquals(2000L, policy.next(LinkPhase.CONNECTING))
+            for (delay in listOf(7000L, 14000L, 28000L, 56000L, 60000L, 60000L)) {
+                assertEquals(delay, policy.next(LinkPhase.CONNECTING))
+                assertFalse(policy.shouldScan(true))
+                assertFalse(policy.shouldScan(false))
+            }
+        }
+    }
 
     @Test
     fun countdownRoundsUpAndNeverGoesNegative() {

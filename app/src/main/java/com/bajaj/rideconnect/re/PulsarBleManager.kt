@@ -105,7 +105,7 @@ class PulsarBleManager(context: Context) {
     internal val bikes = _bikes.asStateFlow()
     private val picking get() = bikes.value.discovery.pausesReconnect
     private var scan: ScanCallback? = null
-    private val retry = ReconnectPolicy()
+    private val retry = ReconnectPolicy(Build.VERSION.SDK_INT)
     private var telemetrySeq: Byte = 0
 
     private val bluetoothStateReceiver = object : BroadcastReceiver() {
@@ -226,7 +226,7 @@ class PulsarBleManager(context: Context) {
             _connectionState.value = BleConnectionState()
             return
         }
-        if (retry.shouldScan(hasScanPermission()) && !locationOff()) startScan(target) else connect(target)
+        if (retry.shouldScan(hasScanPermission())) startScan(target) else connect(target)
     }
 
     private fun locationOff() = Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&

@@ -105,9 +105,11 @@ until another selection succeeds. Forgetting a bike leaves Android pairing intac
 
 After a verified link drops, the app tries the saved address after 3.5 seconds.
 If that handshake fails, it tries the same address once more after 2 seconds.
-This extra attempt does not advance the backoff. A second failure or a failed
-initial handshake schedules an address-filtered scan if scanning is allowed.
-Otherwise the app retries the saved address directly without prompting.
+This extra attempt does not advance the backoff. Android 10 and 11 always
+retry the saved address directly, even with Location access. Only manual
+discovery scans on these versions. On Android 12 and later a second failure
+or a failed initial handshake schedules an address-filtered scan when permitted.
+Without scan access the app retries the saved address directly.
 Scans time out after 20 seconds. The retry delay doubles from 3.5 seconds to a
 60-second cap. Scans switch from low latency to balanced and then low power
 at the cap. A successful link or a manual retry resets the delay.
@@ -292,7 +294,8 @@ original scale after testing.
    check that the timeline catches up immediately.
 2. With a saved cluster out of range, turn Bluetooth off. Tap **Connect bike**
    then **Turn on Bluetooth** and accept the prompt. Check that the saved row
-   shows retries. Tap **Connect new bike**, stop the scan and scan again.
+   shows retries. On Android 10 and 11 verify direct retries with Location both
+   granted and denied. Tap **Search nearby bikes**, stop the scan and scan again.
    Other paired bikes should require selection. Close the panel to resume retries.
 3. Play a track for at least five seconds and tap Previous once. Check that
    the player handles one command. Some players restart the current track.
