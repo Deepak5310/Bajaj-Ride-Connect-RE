@@ -1,5 +1,6 @@
 package com.bajaj.rideconnect.re
 
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -10,13 +11,15 @@ import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 
 class DeviceStateMonitor(
     context: Context,
     private val bleManager: PulsarBleManager,
-    private val mediaStateListener: MediaStateListener
+    private val mediaStateListener: MediaStateListener,
+    private val onDisplayChanged: (Boolean) -> Unit
 ) {
 
     private val context: Context = context.applicationContext
@@ -32,8 +35,18 @@ class DeviceStateMonitor(
 
     private val stateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (isRunning && intent.action == Intent.ACTION_BATTERY_CHANGED && readBattery(intent)) { triggerImmediateUpdate() }
+            if (!isRunning) return
+            when (intent.action) {
+                Intent.ACTION_BATTERY_CHANGED -> if (readBattery(intent)) triggerImmediateUpdate()
+                Intent.ACTION_SCREEN_OFF -> onDisplayChanged(false)
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> updateDisplay()
+            }
         }
+    }
+
+    private fun updateDisplay() {
+        val interactive = context.getSystemService(PowerManager::class.java).isInteractive
+        onDisplayChanged(interactive && !context.getSystemService(KeyguardManager::class.java).isKeyguardLocked)
     }
 
     private fun readBattery(intent: Intent) =
@@ -79,20 +92,23 @@ class DeviceStateMonitor(
     fun start() {
         if (isRunning) return
         isRunning = true
-        val sticky = ContextCompat.registerReceiver(
-            context, stateReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        val sticky = ContextCompat.registerReceiver(context, stateReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         if (sticky != null) readBattery(sticky)
+        updateDisplay()
         context.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver)
     }
 
     fun stop() {
         if (!isRunning) return
         isRunning = false
-        handler.removeCallbacks(heartbeatRunnable)
         context.unregisterReceiver(stateReceiver)
         context.contentResolver.unregisterContentObserver(volumeObserver)
+        handler.removeCallbacksAndMessages(null)
     }
 
     companion object {

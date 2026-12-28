@@ -212,7 +212,7 @@ private fun Timeline(track: MediaTrackInfo, positionSeconds: () -> Int, onSeek: 
                 onSeek(target.coerceIn(0f, 1f))
                 true
             }
-        }.pointerInput(track.title, track.artist, track.durationSec) {
+        }.pointerInput(track.source, track.title, track.artist, track.durationSec) {
             awaitEachGesture {
                 val down = awaitFirstDown()
                 val width = size.width.toFloat()

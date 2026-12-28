@@ -5,12 +5,24 @@ import kotlin.math.roundToInt
 /** One instance per link. Metadata callbacks can repeat the same frame between progress ticks. */
 internal class ClusterMedia(private val enqueue: (ByteArray) -> Unit, private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L }) {
     private var lastFrame: ByteArray? = null
+    private var lastTitle = ""
+    private var lastArtist = ""
+    private var lastAlbum = ""
     private var lastSentMs = 0L
 
     fun send(title: String, artist: String, album: String, position: Int, duration: Int, state: Int) {
-        val frame = PulsarProtocol.buildMediaFrame(title, artist, album, position, duration, state)
+        val previous = lastFrame
+        val frame = if (previous != null && title == lastTitle && artist == lastArtist && album == lastAlbum) {
+            // A pending GATT write may still own the previous frame.
+            previous.copyOf().also { PulsarProtocol.updateMediaPlayback(it, position, duration, state) }
+        } else {
+            lastTitle = title
+            lastArtist = artist
+            lastAlbum = album
+            PulsarProtocol.buildMediaFrame(title, artist, album, position, duration, state)
+        }
         val now = nowMs()
-        if (now - lastSentMs < 1_000L && frame.contentEquals(lastFrame)) return
+        if (now - lastSentMs < 1_000L && frame.contentEquals(previous)) return
         lastFrame = frame
         lastSentMs = now
         enqueue(frame)
@@ -90,6 +102,8 @@ internal class TrackSkips(private val next: () -> Unit, private val previous: ()
         const val REPEAT_GUARD_MS = 2_800L
     }
 }
+
+internal fun needsProgress(playing: Boolean, timelineVisible: Boolean, linked: Boolean) = playing && (timelineVisible || linked)
 
 internal fun playbackPositionMs(position: Long, updatedAt: Long, now: Long, speed: Float, playing: Boolean): Long {
     if (position < 0) return 0

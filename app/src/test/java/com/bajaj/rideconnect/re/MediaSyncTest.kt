@@ -1,5 +1,7 @@
 package com.bajaj.rideconnect.re
 
+import com.bajaj.rideconnect.re.ui.cockpit.MediaTrackInfo
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -11,6 +13,41 @@ class MediaSyncTest {
     private val volume = VolumeSync(3)
 
     private fun press(value: Int, now: Long) = volume.fromCluster(value, now, levels::add)
+
+    @Test
+    fun lockedHudNeedsTicksOnlyForPlayingMusicOnALinkedCluster() {
+        assertFalse(needsProgress(playing = false, timelineVisible = true, linked = true))
+        assertFalse(needsProgress(playing = true, timelineVisible = false, linked = false))
+        assertTrue(needsProgress(playing = true, timelineVisible = false, linked = true))
+        assertTrue(needsProgress(playing = true, timelineVisible = true, linked = false))
+    }
+
+    @Test
+    fun timelineNeedsBothSeekSupportAndAKnownDuration() {
+        val track = MediaTrackInfo(durationSec = 180)
+        assertFalse(track.canSeek)
+        val seekable = track.copy(seekSupported = true)
+        assertTrue(seekable.canSeek)
+        assertFalse(seekable.copy(durationSec = 0).canSeek)
+        assertFalse(seekable.copy(seekSupported = false).canSeek)
+    }
+
+    @Test
+    fun playbackTicksPreserveQueuedFramesAndRefreshChangedMetadata() {
+        val frames = mutableListOf<ByteArray>()
+        val link = ClusterMedia(frames::add) { 0L }
+        fun send(artist: String, album: String, position: Int, duration: Int, state: Int) {
+            link.send("Song", artist, album, position, duration, state)
+        }
+        send("Artist", "Album", 1, 180, 2)
+        send("Artist", "Album", 2, 181, 1)
+        send("Artist", "Other", 2, 181, 1)
+        send("Guest", "Other", 2, 181, 1)
+        assertArrayEquals(PulsarProtocol.buildMediaFrame("Song", "Artist", "Album", 1, 180, 2), frames[0])
+        assertArrayEquals(PulsarProtocol.buildMediaFrame("Song", "Artist", "Album", 2, 181, 1), frames[1])
+        assertArrayEquals(PulsarProtocol.buildMediaFrame("Song", "Artist", "Other", 2, 181, 1), frames[2])
+        assertArrayEquals(PulsarProtocol.buildMediaFrame("Song", "Guest", "Other", 2, 181, 1), frames[3])
+    }
 
     @Test
     fun duplicateMediaUpdatesAreSuppressedWithoutDroppingTicksSeeksOrReconnects() {

@@ -56,10 +56,12 @@ Keep the signing key backed up and use the same key for future updates.
 - The 12-second collapse timer stops during touch, seeking, bike selection, settings and diagnostics.
   **Keep HUD open** in Ride settings disables the timer. The capsule briefly
   shows track changes, link status and volume.
-- The equalizer animates while visible during playback. The one-second
-  ticker runs while the timeline is visible or the cluster is linked. Reopening
-  the dock refreshes elapsed time. The timeline accepts seeks only when the player
-  supports seeking and reports a positive duration. Duplicate media frames within one second share a write.
+- Locking the screen pauses HUD rendering. During playback, the one-second
+  ticker runs only for a visible timeline or a linked cluster. It estimates
+  elapsed time from the latest player callback and catches up when the dock
+  reopens. Seeking requires player support and a positive duration.
+- The cluster reuses encoded track metadata between ticks. Each queued write
+  has its own frame. Duplicate frames within one second share a write.
 - The playing Android session takes priority, followed by the current session
   and then the first available session. On loss of an established link the app
   sends Pause immediately. Bluetooth can take time to detect the loss. Initial
@@ -289,13 +291,13 @@ use the wrapper below or `.\gradlew.bat` on Windows.
   :app:assembleDebug :app:assembleRelease
 ```
 
-- `GattSessionTest` drives the production connection sequence with fake GATT callbacks. It simulates missing and out-of-order callbacks, failed subscriptions, malformed baseline reads, write failures and late completions. A separate loop simulates eight hours of 120 ms polling with 240,000 reads and 2,400 interleaved writes.
+- `GattSessionTest` drives the production connection sequence with fake GATT callbacks. It simulates missing and out-of-order callbacks, failed subscriptions, malformed baseline reads, write failures and late completions. It closes 1,000 links during reads and writes and checks that late callbacks leave the next link untouched. A separate loop simulates eight hours of 120 ms polling with 240,000 reads and 2,400 interleaved writes.
 - `ControlReplayTest` checks seven recorded control frames in polling and notification modes for both variants. `ControlCaptureTest` checks the debug recorder using the same anonymous fixture.
 - `RidePlaybackTest` checks immediate pause, duplicate link events, optional resume and cancellation.
 - `PulsarProtocolTest` checks frame layout, UTF-8 truncation across 2,000 seeded media frames, counter baselines and volume resynchronization.
 - `BatteryReadingTest` checks missing and invalid battery readings. `ReconnectPolicyTest` checks direct retries, scan fallback, the retry cap and reset.
 - `BikeListTest` checks migration, duplicate names, selection, failed switches, discovery and forgetting the default.
-- `MediaSyncTest` checks duplicate media suppression, timed volume changes, release pulses and invalid playback timestamps. LCD time fields saturate at 65,535 seconds.
+- `MediaSyncTest` checks ticker scheduling, seek availability, queued media frames, duplicate suppression, timed volume changes, release pulses and invalid playback timestamps. LCD time fields saturate at 65,535 seconds.
 
 ### Android checks
 

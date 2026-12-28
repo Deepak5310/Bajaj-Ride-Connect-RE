@@ -45,11 +45,14 @@ object PulsarProtocol {
         writeUtf8Field(frame, lengthOffset = 34, dataOffset = 35, text = artist)
         writeUtf8Field(frame, lengthOffset = 67, dataOffset = 68, text = album)
 
+        updateMediaPlayback(frame, positionSec, durationSec, playbackState)
+        return frame
+    }
+
+    internal fun updateMediaPlayback(frame: ByteArray, positionSec: Int, durationSec: Int, playbackState: Int) {
         writeSeconds(frame, 100, positionSec)
         writeSeconds(frame, 102, durationSec)
         frame[104] = (playbackState and 0xFF).toByte()
-
-        return frame
     }
 
     private fun writeSeconds(frame: ByteArray, offset: Int, seconds: Int) {

@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
                 overlayPermissionLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
             } catch (_: Exception) {
                 isRequestingOverlay = false
+                checkPermissionsAndProceed()
             }
         }
     }

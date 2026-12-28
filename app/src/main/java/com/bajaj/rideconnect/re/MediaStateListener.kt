@@ -79,13 +79,12 @@ class MediaStateListener internal constructor(context: Context, private val sett
         override fun onSessionDestroyed() { updateActiveController() }
     }
 
-    private val progressTicker = Runnable {
-        val controller = activeController ?: return@Runnable
-        updatePlayback(controller.playbackState)
-    }
+    // Playback callbacks supply the position, speed and time base for subsequent ticks.
+    private var lastPlayback: PlaybackState? = null
+    private val progressTicker = Runnable { updatePlayback(lastPlayback) }
 
     private fun scheduleProgress() {
-        val needed = _mediaTrackInfo.value.isPlaying && (timelineVisible || cluster != null)
+        val needed = needsProgress(_mediaTrackInfo.value.isPlaying, timelineVisible, cluster != null)
         if (!needed) {
             handler.removeCallbacks(progressTicker)
         } else if (!handler.hasCallbacks(progressTicker)) {
@@ -96,7 +95,7 @@ class MediaStateListener internal constructor(context: Context, private val sett
     internal fun setTimelineVisible(visible: Boolean) {
         if (timelineVisible == visible || destroyed) return
         timelineVisible = visible
-        if (visible) { positionSeconds = clampedSeconds(calculateCurrentPositionMs(activeController?.playbackState)) }
+        if (visible) positionSeconds = clampedSeconds(calculateCurrentPositionMs(lastPlayback))
         scheduleProgress()
     }
 
@@ -118,6 +117,7 @@ class MediaStateListener internal constructor(context: Context, private val sett
         ridePlayback.cancelResume()
         handler.removeCallbacks(metadataRefresh)
         handler.removeCallbacks(progressTicker)
+        lastPlayback = null
         val controller = activeController ?: return
         activeController = null
         skips.reset()
@@ -234,7 +234,7 @@ class MediaStateListener internal constructor(context: Context, private val sett
         } catch (_: Exception) {
             0L
         }
-        val durationSec = (durationMs.coerceAtLeast(0L) / 1_000L).toInt()
+        val durationSec = (durationMs / 1_000L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
 
         val previous = _mediaTrackInfo.value
         if (previous.title != title || previous.artist != artist) ridePlayback.cancelResume()
@@ -256,6 +256,7 @@ class MediaStateListener internal constructor(context: Context, private val sett
 
     private fun updatePlayback(state: PlaybackState?) {
         if (activeController == null) return
+        lastPlayback = state
         val info = _mediaTrackInfo.value
         val playing = state?.state == PlaybackState.STATE_PLAYING
         val seekSupported = state.supportsSeeking
@@ -359,7 +360,7 @@ class MediaStateListener internal constructor(context: Context, private val sett
 
     fun seekToRatio(fraction: Float) {
         val track = _mediaTrackInfo.value
-        if (track.canSeek) seekTo((fraction.coerceIn(0f, 1f) * (track.durationSec * 1_000L)).toLong())
+        if (track.canSeek && fraction.isFinite()) seekTo((fraction.coerceIn(0f, 1f) * (track.durationSec * 1_000L)).toLong())
     }
 
     private fun sendGlobalMediaKey(keyCode: Int) {

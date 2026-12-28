@@ -35,6 +35,7 @@ internal class GattSession(
     fun connect(shortConnect: Boolean = false) = begin(Step.CONNECT, if (shortConnect) 7_000L else 15_000L)
 
     private fun begin(step: Step, timeoutMs: Long = 5_000L) {
+        if (closed) return
         waitingFor = step
         setTimeout(timeoutMs)
         if (!start(step)) fail(step.failure(), "Could not start $step")
@@ -169,9 +170,18 @@ internal class GattSession(
         fail(LinkDetail.NO_RESPONSE, "Timeout waiting for $operation")
     }
 
-    private fun fail(detail: LinkDetail, message: String) {
+    fun close() {
+        if (closed) return
         closed = true
         setTimeout(null)
+        active = null
+        pending.clear()
+        reading = false
+        pollDue = false
+    }
+
+    private fun fail(detail: LinkDetail, message: String) {
+        close()
         onFailure(Failure(detail, message))
     }
 }

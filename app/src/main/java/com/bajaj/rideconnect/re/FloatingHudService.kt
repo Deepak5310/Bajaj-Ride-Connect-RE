@@ -75,6 +75,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private val pill by lazy { PillPosition(hudPrefs.getFloat(PILL_POSITION, 0.5f)) }
     private val hud by lazy { HudState(hudPrefs) }
     private var isExpanded = true
+    private var timelineRequested = false
 
     private lateinit var mediaStateListener: MediaStateListener
     private lateinit var bleManager: PulsarBleManager
@@ -96,7 +97,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         startInForeground()
         mediaStateListener = MediaStateListener(this, rideSettings)
         isExpanded = !hud.collapsed && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        deviceStateMonitor = DeviceStateMonitor(this, bleManager, mediaStateListener)
+        deviceStateMonitor = DeviceStateMonitor(this, bleManager, mediaStateListener, ::onDisplayChanged)
 
         bleManager.onControlAck = deviceStateMonitor::triggerImmediateUpdate
         bleManager.handlebarListener = { ev ->
@@ -126,9 +127,17 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
                 if (rideSettings[RideOption.VIBRATION]) signalLink(linked)
             }
         }
+    }
 
-        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_START)
-        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+    private fun onDisplayChanged(active: Boolean) {
+        // Pause Compose frames while locked. The linked cluster still needs playback updates.
+        lifecycle.currentState = if (active) Lifecycle.State.RESUMED else Lifecycle.State.CREATED
+        mediaStateListener.setTimelineVisible(active && timelineRequested)
+    }
+
+    private fun onTimelineVisible(visible: Boolean) {
+        timelineRequested = visible
+        mediaStateListener.setTimelineVisible(visible && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     }
 
     private fun signalLink(connected: Boolean) {
@@ -154,6 +163,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     private fun stopHud() {
+        bleManager.stopDiscovery()
         Toast.makeText(this, R.string.toast_service_stopped, Toast.LENGTH_SHORT).show()
         stopSelf()
     }
@@ -249,7 +259,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             hud = hud,
             mediaInfo = mediaInfo,
             positionSeconds = { mediaStateListener.positionSeconds },
-            onTimelineVisible = mediaStateListener::setTimelineVisible,
+            onTimelineVisible = ::onTimelineVisible,
             onPillDrag = ::movePill,
             onPillDragEnd = { hudPrefs.edit { putFloat(PILL_POSITION, pill.fraction) } },
             onExpandedChanged = ::onExpandedChanged,
@@ -282,7 +292,12 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             else -> return bleManager.discoverBikes()
         }
         if (discovery == Discovery.LOCATION_OFF || discovery == Discovery.PERMISSION) hud.collapse(true)
-        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Could not open bike discovery", e)
+            Toast.makeText(this, R.string.bikes_failed, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun removeOverlay() {
@@ -382,9 +397,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     override fun onDestroy() {
-        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
-        lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        lifecycle.currentState = Lifecycle.State.DESTROYED
         viewModelStore.clear()
 
         if (::deviceStateMonitor.isInitialized) deviceStateMonitor.stop()

@@ -447,7 +447,7 @@ class PulsarBleManager(context: Context) {
 
     private fun cleanupGattConnection() {
         mainHandler.removeCallbacks(pollControls)
-        mainHandler.removeCallbacks(operationTimeout)
+        session?.close()
         session = null
         controlChannel = null
         val gatt = bluetoothGatt

@@ -57,6 +57,33 @@ class GattSessionTest {
     private fun pollingLink() = newLink().apply { startPolling(baseline) }
 
     @Test
+    fun closingDuringReadsAndWritesDiscardsQueuedWorkAndLateCallbacks() {
+        repeat(1_000) { round ->
+            val link = pollingLink()
+            if (round % 2 == 0) link.poll()
+            link.enqueue(media, byteArrayOf(1))
+            link.enqueue(telemetry, byteArrayOf(2))
+            link.poll()
+            link.close()
+            assertFalse(link.ready)
+            assertNull(timeout)
+
+            val fresh = newLink()
+            link.close()
+            link.written(media, false)
+            link.timeout()
+            link.poll()
+            assertNull(link.polled(baseline, true))
+            assertNull(link.notification(baseline))
+            assertEquals(15_000L, timeout)
+            fresh.close()
+        }
+        assertEquals(500, scheduledPolls)
+        assertEquals(500, writes.size)
+        assertTrue(failures.isEmpty())
+    }
+
+    @Test
     fun writeTypeRejectsUnwritableChannelsAndRespectsBothSupportedModes() {
         val both = Characteristic.PROPERTY_WRITE or Characteristic.PROPERTY_WRITE_NO_RESPONSE
         for (media in listOf(false, true)) {
