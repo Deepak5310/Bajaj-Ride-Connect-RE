@@ -7,11 +7,11 @@ the handlebars and see track information on a compatible Bluetooth instrument cl
 
 1. [Build and install the app](docs/TECHNICAL.md#build-and-install) on Android 10 or later.
 2. Enable Bluetooth on both devices. Open My Pulsar and allow Bluetooth and **Display over other apps**.
-   Android 10 and 11 also need location access to scan.
 3. Grant **Notification access** for media controls. Start music in your player and
    rotate to landscape. The HUD opens alongside Google Maps.
-4. Tap **Connect bike** and choose your bike. The last connected bike reconnects
-   automatically. Tap its name to switch, add or forget a bike.
+4. Tap **Connect bike** and select a saved or paired bike, or tap **Search nearby bikes**.
+   On Android 10 and 11, only scanning needs Location access. The last connected
+   bike reconnects automatically. Tap its name to switch, add or forget a bike.
 
 Tap the capsule to expand it or drag it up and down. The dock collapses after
 12 seconds of inactivity. To disable the timer, turn on **Ride settings → Keep HUD open**.

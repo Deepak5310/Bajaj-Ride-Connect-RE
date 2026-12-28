@@ -55,6 +55,28 @@ class BikeListTest {
     }
 
     @Test
+    fun reopeningThePickerDoesNotDuplicateAnAttemptAlreadyInTheList() {
+        for (phase in listOf(LinkPhase.CONNECTING, LinkPhase.FAILED)) {
+            val connection = BleConnectionState(phase, first.name, first.address)
+            assertEquals(first, BikeList().pendingBike(connection))
+            assertNull(BikeList(paired = listOf(first)).pendingBike(connection))
+            assertNull(BikeList().discover(first).pendingBike(connection))
+            assertNull(BikeList().verified(first).pendingBike(connection))
+        }
+    }
+
+    @Test
+    fun blockedSearchKeepsPairedBikesSelectableAndSavedBikeRetriesActive() {
+        val bikes = BikeList().verified(first).copy(paired = listOf(second))
+        for (state in listOf(Discovery.IDLE, Discovery.PERMISSION, Discovery.LOCATION_OFF)) {
+            val list = bikes.copy(discovery = state)
+            assertEquals(second, list.find(second.address))
+            assertTrue(list.retryAfterLoss(first.address))
+            assertFalse(list.retryAfterLoss(second.address))
+        }
+    }
+
+    @Test
     fun manualSearchSuspendsAutomaticRetriesUntilClosed() {
         val search = BikeList().verified(first).copy(discovery = Discovery.SEARCHING)
         assertFalse(search.retryAfterLoss(first.address))

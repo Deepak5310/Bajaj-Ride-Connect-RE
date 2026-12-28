@@ -87,8 +87,11 @@ below share its suffix after the first four hex digits. All offsets are zero-bas
 | `0610` | App to cluster | 105 | Now playing |
 | `0a10` | Cluster to app | Typically 20 or 26 | Handlebar input |
 
-Tap the bike row in the landscape dock to open **Bikes**. The first visit with
-Bluetooth on and no saved bikes starts discovery. Otherwise tap **Connect new bike**.
+Tap the bike row in the landscape dock to open **Bikes**. Android 12 and later
+start discovery automatically when Bluetooth is on and there are no saved bikes.
+On Android 10 and 11, only **Search nearby bikes** prompts for Location. A
+transparent activity keeps the scan in the foreground for while-in-use access.
+Saved and paired bikes connect directly even when Location is denied or off.
 The list shows devices advertising the OTC service or a matching name, plus
 matching Android pairings. Paired devices can be offline. The address suffix
 helps distinguish similar names. Discovery keeps the current link active.
@@ -104,6 +107,7 @@ After a verified link drops, the app tries the saved address after 3.5 seconds.
 If that handshake fails, it tries the same address once more after 2 seconds.
 This extra attempt does not advance the backoff. A second failure or a failed
 initial handshake schedules an address-filtered scan if scanning is allowed.
+Otherwise the app retries the saved address directly without prompting.
 Scans time out after 20 seconds. The retry delay doubles from 3.5 seconds to a
 60-second cap. Scans switch from low latency to balanced and then low power
 at the cap. A successful link or a manual retry resets the delay.

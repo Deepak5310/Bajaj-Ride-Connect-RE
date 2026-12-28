@@ -55,8 +55,6 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             addIfMissing(Manifest.permission.BLUETOOTH_CONNECT)
             addIfMissing(Manifest.permission.BLUETOOTH_SCAN)
-        } else {
-            addIfMissing(Manifest.permission.ACCESS_FINE_LOCATION)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) { addIfMissing(Manifest.permission.POST_NOTIFICATIONS) }
     }
@@ -95,9 +93,6 @@ class MainActivity : ComponentActivity() {
 
     private fun launchHudAndMaps() {
         hudStarted = true
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && !isGranted(Manifest.permission.ACCESS_FINE_LOCATION)) {
-            Toast.makeText(this, R.string.location_scan_hint, Toast.LENGTH_LONG).show()
-        }
         FloatingHudService.start(this)
         launchGoogleMaps()
         finish()

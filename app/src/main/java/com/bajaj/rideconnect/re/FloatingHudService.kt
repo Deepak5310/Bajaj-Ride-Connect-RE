@@ -11,8 +11,8 @@ import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
+import android.os.Binder
 import android.os.Build
-import android.os.IBinder
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
@@ -30,6 +30,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -79,7 +80,11 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private lateinit var bleManager: PulsarBleManager
     private lateinit var deviceStateMonitor: DeviceStateMonitor
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    internal inner class ScanBinder : Binder() {
+        val manager get() = bleManager
+    }
+
+    override fun onBind(intent: Intent): Binder = ScanBinder()
 
     override fun onCreate() {
         super.onCreate()
@@ -253,7 +258,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             onSkipPrevious = mediaStateListener::skipPrevious,
             onSeek = mediaStateListener::seekToRatio,
             onRequestNotificationPermission = ::openNotificationListenerSettings,
-            bikePanel = { BikePanel(bleManager, bleState, ::requestBikeAccess) },
+            bikePanel = { BikePanel(bleManager, bleState, ::searchBikes) },
             onExitApp = ::stopHud
         )
     }
@@ -266,13 +271,18 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         if (expanded && !mediaStateListener.mediaTrackInfo.value.hasPermission) { mediaStateListener.refreshMediaSessions() }
     }
 
-    private fun requestBikeAccess() {
-        when {
-            !bleManager.isBluetoothEnabled() -> bleManager.requestEnableBluetooth(this)
-            bleManager.bikes.value.discovery == Discovery.LOCATION_OFF ->
-                startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            else -> startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    private fun searchBikes() {
+        if (!bleManager.isBluetoothEnabled()) return bleManager.requestEnableBluetooth(this)
+        val discovery = bleManager.bikes.value.discovery
+        val intent = when {
+            discovery == Discovery.LOCATION_OFF -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+            discovery == Discovery.PERMISSION -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri())
+            bleManager.connectionState.value.phase == LinkPhase.PERMISSION -> Intent(this, MainActivity::class.java)
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> Intent(this, BikeScanActivity::class.java)
+            else -> return bleManager.discoverBikes()
         }
+        if (discovery == Discovery.LOCATION_OFF || discovery == Discovery.PERMISSION) hud.collapse(true)
+        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun removeOverlay() {

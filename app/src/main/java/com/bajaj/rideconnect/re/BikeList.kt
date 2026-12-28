@@ -2,7 +2,9 @@ package com.bajaj.rideconnect.re
 
 internal data class Bike(val address: String, val name: String = "")
 
-internal enum class Discovery { IDLE, SEARCHING, FINISHED, PERMISSION, LOCATION_OFF, FAILED }
+internal enum class Discovery(val pausesReconnect: Boolean = false) {
+    IDLE, SEARCHING(true), FINISHED(true), PERMISSION, LOCATION_OFF, FAILED(true)
+}
 
 internal data class BikeList(
     val saved: List<Bike> = emptyList(),
@@ -14,6 +16,11 @@ internal data class BikeList(
     fun find(address: String): Bike? = saved.find { it.address == address } ?: nearby.find { it.address == address }
         ?: paired.find { it.address == address }
 
+    fun pendingBike(connection: BleConnectionState): Bike? {
+        if (connection.phase != LinkPhase.CONNECTING && connection.phase != LinkPhase.FAILED) return null
+        return if (find(connection.address) == null) Bike(connection.address, connection.deviceName) else null
+    }
+
     fun discover(bike: Bike): BikeList {
         if (saved.any { it.address == bike.address } || nearby.any { it.address == bike.address }) return this
         return copy(nearby = nearby + bike, paired = paired.filterNot { it.address == bike.address })
@@ -23,7 +30,7 @@ internal data class BikeList(
 
     fun verified(bike: Bike) = BikeList(listOf(bike) + saved.filterNot { it.address == bike.address }, bike)
 
-    fun retryAfterLoss(address: String): Boolean = discovery == Discovery.IDLE && preferred?.address == address
+    fun retryAfterLoss(address: String): Boolean = !discovery.pausesReconnect && preferred?.address == address
 
     fun forget(address: String) = copy(
         saved = saved.filterNot { it.address == address },

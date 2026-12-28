@@ -1,5 +1,6 @@
 package com.bajaj.rideconnect.re.ui.cockpit
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -50,7 +51,7 @@ import compose.icons.feathericons.Trash2
 import compose.icons.feathericons.X
 
 @Composable
-internal fun BikePanel(manager: PulsarBleManager, connection: BleConnectionState, requestAccess: () -> Unit) {
+internal fun BikePanel(manager: PulsarBleManager, connection: BleConnectionState, searchBikes: () -> Unit) {
     val bikes by manager.bikes.collectAsState()
     val off = connection.phase == LinkPhase.OFF
     val searching = bikes.discovery == Discovery.SEARCHING
@@ -59,9 +60,7 @@ internal fun BikePanel(manager: PulsarBleManager, connection: BleConnectionState
     val type = MaterialTheme.typography
 
     DisposableEffect(manager) { onDispose { manager.closePicker() } }
-    LaunchedEffect(off) {
-        if (bikes.saved.isEmpty() && connection.phase == LinkPhase.STANDBY) manager.discoverBikes()
-    }
+    LaunchedEffect(off) { if (!off) manager.openPicker() }
 
     Column(Modifier.fillMaxSize().navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         removing?.let { bike ->
@@ -85,16 +84,17 @@ internal fun BikePanel(manager: PulsarBleManager, connection: BleConnectionState
         }
         val access = when {
             off -> R.string.bikes_enable
-            connection.phase == LinkPhase.PERMISSION || bikes.discovery == Discovery.PERMISSION -> R.string.bikes_allow
+            bikes.discovery == Discovery.PERMISSION -> R.string.app_settings
+            connection.phase == LinkPhase.PERMISSION -> R.string.bikes_allow
             bikes.discovery == Discovery.LOCATION_OFF -> R.string.bikes_location
             else -> null
         }
-        val pending = (connection.phase == LinkPhase.CONNECTING || connection.phase == LinkPhase.FAILED) &&
-            bikes.saved.none { it.address == connection.address }
+        val pending = bikes.pendingBike(connection)
         val message = when {
             off -> R.string.status_off
             searching -> R.string.status_scanning
             bikes.discovery == Discovery.LOCATION_OFF -> R.string.status_location
+            bikes.discovery == Discovery.PERMISSION && Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> R.string.bikes_location_denied
             access != null -> R.string.status_permission
             bikes.discovery == Discovery.FAILED -> R.string.bikes_failed
             bikes.discovery == Discovery.FINISHED && bikes.nearby.isEmpty() -> R.string.bikes_empty
@@ -108,10 +108,8 @@ internal fun BikePanel(manager: PulsarBleManager, connection: BleConnectionState
                     Text(stringResource(message), style = type.labelLarge, color = colors.primary)
                 }
             }
-            if (pending) item {
-                BikeRow(Bike(connection.address, connection.deviceName), connection, false, manager::selectBike)
-            }
-            if (!pending && sections.all { it.second.isEmpty() }) item {
+            if (pending != null) item { BikeRow(pending, connection, false, manager::selectBike) }
+            if (pending == null && sections.all { it.second.isEmpty() }) item {
                 Text(stringResource(R.string.bikes_hint), Modifier.padding(12.dp), style = type.bodyMedium, color = colors.onSurfaceVariant)
             }
             for ((title, group) in sections) {
@@ -131,13 +129,7 @@ internal fun BikePanel(manager: PulsarBleManager, connection: BleConnectionState
             else -> R.string.bikes_scan_again
         }
         Surface(
-            onClick = {
-                when {
-                    access != null -> { requestAccess(); manager.closePicker() }
-                    searching -> manager.stopDiscovery()
-                    else -> manager.discoverBikes()
-                }
-            },
+            onClick = { if (searching) manager.stopDiscovery() else searchBikes() },
             shape = RoundedCornerShape(16.dp), color = colors.primaryContainer, contentColor = colors.onPrimaryContainer
         ) {
             Row(

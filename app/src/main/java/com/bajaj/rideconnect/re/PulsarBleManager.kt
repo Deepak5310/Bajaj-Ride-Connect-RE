@@ -65,7 +65,6 @@ enum class LinkDetail(val label: Int) {
     SYNC_FAILED(R.string.status_sync_failed),
     INCOMPATIBLE(R.string.status_incompatible),
     SCAN_FAILED(R.string.bikes_failed),
-    LOCATION_OFF(R.string.status_location),
     SCAN_PERMISSION(R.string.status_permission)
 }
 
@@ -104,7 +103,7 @@ class PulsarBleManager(context: Context) {
     private val prefs = this.context.getSharedPreferences("pulsar_ble_prefs", Context.MODE_PRIVATE)
     private val _bikes = MutableStateFlow(BikeList.restore(prefs.all))
     internal val bikes = _bikes.asStateFlow()
-    private val picking get() = bikes.value.discovery != Discovery.IDLE
+    private val picking get() = bikes.value.discovery.pausesReconnect
     private var scan: ScanCallback? = null
     private val retry = ReconnectPolicy()
     private var telemetrySeq: Byte = 0
@@ -227,26 +226,35 @@ class PulsarBleManager(context: Context) {
             _connectionState.value = BleConnectionState()
             return
         }
-        when {
-            !retry.shouldScan(hasScanPermission()) -> connect(target)
-            locationOff() -> scheduleReconnect(LinkPhase.SCANNING, LinkDetail.LOCATION_OFF)
-            else -> startScan(target)
-        }
+        if (retry.shouldScan(hasScanPermission()) && !locationOff()) startScan(target) else connect(target)
     }
 
     private fun locationOff() = Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
         !context.getSystemService(LocationManager::class.java).isLocationEnabled
 
+    internal fun openPicker() {
+        if (!isBluetoothEnabled() || picking) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && bikes.value.saved.isEmpty() && connectionState.value.phase == LinkPhase.STANDBY) {
+            discoverBikes()
+        } else if (hasConnectPermission()) {
+            _bikes.value = bikes.value.copy(paired = pairedBikes())
+        }
+    }
+
     internal fun discoverBikes() {
         if (bikes.value.discovery == Discovery.SEARCHING || !isBluetoothEnabled()) return
-        if (!connectionState.value.isConnected) cancelAttempts()
-        _bikes.value = bikes.value.copy(nearby = emptyList(), paired = pairedBikes())
         val blocked = when {
             !hasConnectPermission() || !hasScanPermission() -> Discovery.PERMISSION
             locationOff() -> Discovery.LOCATION_OFF
             else -> null
         }
-        if (blocked != null) _bikes.value = bikes.value.copy(discovery = blocked) else startScan(null)
+        if (blocked != null) {
+            _bikes.value = bikes.value.copy(discovery = blocked)
+            return
+        }
+        if (!connectionState.value.isConnected) cancelAttempts()
+        _bikes.value = bikes.value.copy(nearby = emptyList(), paired = pairedBikes())
+        startScan(null)
     }
 
     internal fun stopDiscovery() {
@@ -254,10 +262,10 @@ class PulsarBleManager(context: Context) {
     }
 
     internal fun closePicker() {
-        if (!picking) return
-        stopScan()
+        val resume = picking && connectionState.value.phase == LinkPhase.STANDBY
+        if (picking) stopScan()
         _bikes.value = bikes.value.endDiscovery()
-        if (connectionState.value.phase == LinkPhase.STANDBY) startScanOrConnect()
+        if (resume) startScanOrConnect()
     }
 
     internal fun selectBike(address: String) {
