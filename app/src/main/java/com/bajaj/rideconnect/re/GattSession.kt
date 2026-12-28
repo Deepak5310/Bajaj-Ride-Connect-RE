@@ -32,11 +32,11 @@ internal class GattSession(
 
     val ready: Boolean get() = !closed && waitingFor == null
 
-    fun connect() = begin(Step.CONNECT)
+    fun connect(shortConnect: Boolean = false) = begin(Step.CONNECT, if (shortConnect) 7_000L else 15_000L)
 
-    private fun begin(step: Step) {
+    private fun begin(step: Step, timeoutMs: Long = 5_000L) {
         waitingFor = step
-        setTimeout(if (step == Step.CONNECT) 15_000L else 5_000L)
+        setTimeout(timeoutMs)
         if (!start(step)) fail(step.failure(), "Could not start $step")
     }
 

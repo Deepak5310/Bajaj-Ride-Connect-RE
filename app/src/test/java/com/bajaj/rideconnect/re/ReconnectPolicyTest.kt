@@ -13,13 +13,16 @@ class ReconnectPolicyTest {
     fun android10And11RetryDirectlyEvenWithLocationGranted() {
         for (sdk in listOf(Build.VERSION_CODES.Q, Build.VERSION_CODES.R)) {
             val policy = ReconnectPolicy(sdk)
-            assertEquals(3500L, policy.next(LinkPhase.CONNECTING))
+            assertEquals(3500L, policy.next(LinkPhase.CONNECTING, LinkDetail.CONNECT_FAILED))
             assertFalse(policy.shouldScan(true))
             policy.reset()
-            assertEquals(3500L, policy.next(LinkPhase.LINKED))
-            assertEquals(2000L, policy.next(LinkPhase.CONNECTING))
-            for (delay in listOf(7000L, 14000L, 28000L, 56000L, 60000L, 60000L)) {
-                assertEquals(delay, policy.next(LinkPhase.CONNECTING))
+            assertEquals(5000L, policy.next(LinkPhase.LINKED, LinkDetail.NO_RESPONSE))
+            assertTrue(policy.shortConnect)
+            assertEquals(1000L, policy.next(LinkPhase.CONNECTING, LinkDetail.SETUP_FAILED))
+            assertFalse(policy.shortConnect)
+            for (delay in listOf(3500L, 7000L, 14000L, 28000L, 56000L, 60000L, 60000L)) {
+                assertEquals(delay, policy.next(LinkPhase.CONNECTING, LinkDetail.NO_RESPONSE))
+                assertFalse(policy.shortConnect)
                 assertFalse(policy.shouldScan(true))
                 assertFalse(policy.shouldScan(false))
             }
@@ -34,22 +37,24 @@ class ReconnectPolicyTest {
 
     @Test
     fun linkLossRetriesDirectlyOnceBeforeScanning() {
-        assertEquals(3500L, retry.next(LinkPhase.LINKED))
+        assertEquals(3500L, retry.next(LinkPhase.LINKED, LinkDetail.NO_RESPONSE))
         assertFalse(retry.shouldScan(true))
-        assertEquals(2000L, retry.next(LinkPhase.CONNECTING))
+        assertEquals(1000L, retry.next(LinkPhase.CONNECTING, LinkDetail.SETUP_FAILED))
         assertFalse(retry.shouldScan(true))
-        assertEquals(7000L, retry.next(LinkPhase.CONNECTING))
+        assertEquals(3500L, retry.next(LinkPhase.CONNECTING, LinkDetail.NO_RESPONSE))
         assertTrue(retry.shouldScan(true))
-        assertEquals(14000L, retry.next(LinkPhase.SCANNING))
+        assertEquals(7000L, retry.next(LinkPhase.SCANNING, LinkDetail.NOT_FOUND))
         assertFalse(retry.shouldScan(true))
     }
 
     @Test
     fun resetClearsTheQuickRetryAndColdFailuresStillScan() {
-        retry.next(LinkPhase.LINKED)
+        assertEquals(1000L, retry.next(LinkPhase.LINKED, LinkDetail.LINK_LOST))
+        assertTrue(retry.shortConnect)
         retry.reset()
+        assertFalse(retry.shortConnect)
         assertFalse(retry.shouldScan(true))
-        assertEquals(3500L, retry.next(LinkPhase.CONNECTING))
+        assertEquals(3500L, retry.next(LinkPhase.CONNECTING, LinkDetail.CONNECT_FAILED))
         assertTrue(retry.shouldScan(true))
         retry.reset()
         assertFalse(retry.shouldScan(true))
@@ -57,7 +62,7 @@ class ReconnectPolicyTest {
 
     @Test
     fun missingScanPermissionStillAllowsDirectConnections() {
-        retry.next(LinkPhase.CONNECTING)
+        retry.next(LinkPhase.CONNECTING, LinkDetail.CONNECT_FAILED)
         assertFalse(retry.shouldScan(false))
         assertTrue(retry.shouldScan(true))
     }
@@ -66,14 +71,14 @@ class ReconnectPolicyTest {
     fun retriesSlowDownUntilSuccessOrManualRetry() {
         assertEquals(
             listOf(3500L, 7000L, 14000L, 28000L, 56000L, 60000L, 60000L),
-            List(7) { retry.next(LinkPhase.SCANNING) }
+            List(7) { retry.next(LinkPhase.SCANNING, LinkDetail.NOT_FOUND) }
         )
         assertTrue(retry.atLimit)
         assertTrue(retry.isBackingOff)
         retry.reset()
         assertFalse(retry.atLimit)
         assertFalse(retry.isBackingOff)
-        assertEquals(3500L, retry.next(LinkPhase.SCANNING))
+        assertEquals(3500L, retry.next(LinkPhase.SCANNING, LinkDetail.NOT_FOUND))
         assertTrue(retry.isBackingOff)
         assertFalse(retry.atLimit)
     }

@@ -23,7 +23,7 @@ class GattSessionTest {
     private var acceptWrites = true
     private val baseline = ByteArray(20).apply { this[8] = 12 }
 
-    private fun newLink(monitor: ControlMonitor? = null, onAck: () -> Unit = {}): GattSession = GattSession(
+    private fun newLink(monitor: ControlMonitor? = null, shortConnect: Boolean = false, onAck: () -> Unit = {}): GattSession = GattSession(
         onAck = onAck,
         onPollStarted = { scheduledPolls++ },
         monitor = monitor,
@@ -38,7 +38,7 @@ class GattSessionTest {
         setTimeout = { timeout = it },
         onReady = { connections++ },
         onFailure = { failures.add(it) }
-    ).apply { connect() }
+    ).apply { connect(shortConnect) }
 
     private fun GattSession.handshake() {
         complete(Step.CONNECT, true)
@@ -47,12 +47,14 @@ class GattSessionTest {
         complete(Step.SUBSCRIBE, true)
     }
 
-    private fun pollingLink() = newLink().apply {
+    private fun GattSession.startPolling(frame: ByteArray) {
         complete(Step.CONNECT, true)
-        complete(Step.MTU, true)
+        mtuChanged(true, 146)
         discovered(success = true, poll = true)
-        baseline(baseline, true)
+        baseline(frame, true)
     }
+
+    private fun pollingLink() = newLink().apply { startPolling(baseline) }
 
     @Test
     fun writeTypeRejectsUnwritableChannelsAndRespectsBothSupportedModes() {
@@ -185,6 +187,53 @@ class GattSessionTest {
         assertNull(other.polled(null, false))
         assertFalse(other.ready)
         assertEquals(2, failures.size)
+    }
+
+    @Test
+    fun reconnectPrimesLateSwitchMarkersWithoutSkippingOrAcknowledgingATrack() {
+        var acks = 0
+        val link = newLink(shortConnect = true) { acks++ }
+        val frame = ByteArray(26)
+        link.startPolling(frame)
+
+        frame[8] = 1
+        frame.fill(-1, 17, 20)
+        link.poll()
+        assertNull(link.polled(frame, true))
+        assertEquals(0, acks)
+
+        frame[8] = 0
+        link.poll()
+        assertTrue(requireNotNull(link.polled(frame, true)).musicNext)
+        assertEquals(1, acks)
+    }
+
+    @Test
+    fun reconnectTimeoutAndFailedMtuCannotCompleteTheNextHandshake() {
+        val stale = newLink(shortConnect = true)
+        assertEquals(7_000L, timeout)
+        stale.complete(Step.CONNECT, true)
+        assertEquals(5_000L, timeout)
+        stale.mtuChanged(false, 23)
+        assertEquals(LinkDetail.SETUP_FAILED, failures.single().detail)
+
+        val retry = newLink()
+        assertEquals(15_000L, timeout)
+        stale.mtuChanged(true, 146)
+        retry.timeout()
+        assertEquals(LinkDetail.NO_RESPONSE, failures.last().detail)
+
+        val fresh = newLink()
+        retry.complete(Step.CONNECT, true)
+        assertEquals(15_000L, timeout)
+        fresh.complete(Step.CONNECT, true)
+        fresh.mtuChanged(true, 146)
+        fresh.discovered(success = true, poll = true)
+        assertFalse(fresh.ready)
+        fresh.baseline(ByteArray(26), true)
+        assertEquals(1, connections)
+        assertEquals(2, failures.size)
+        assertNull(timeout)
     }
 
     @Test

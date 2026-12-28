@@ -41,9 +41,9 @@ internal class ControlDecoder {
         val next = delta(8) == 1
         val prev = delta(9) == 1
         val stop = delta(10) == 1
-        // Some clusters initialize both skip counters and trailing markers after the first read.
+        // A switch cluster can restore a single media bit when its markers first appear after reconnect.
         if (toggles && next && prev) return HandlebarEvent()
-        if (next && prev && data.size >= 20 && previous.size >= 20 &&
+        if ((switches || (next && prev)) && data.size >= 20 && previous.size >= 20 &&
             (17..19).all { previous[it].toInt() == 0 && data[it].toInt() == -1 }
         ) return HandlebarEvent()
         if (delta(2) == 1) { return HandlebarEvent(dismissHud = !(play || pause || next || prev || stop)) }

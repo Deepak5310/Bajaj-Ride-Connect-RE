@@ -103,16 +103,22 @@ Only the last verified address is eligible for automatic connections. Upgrades
 retain the previous single address. Forgetting the default clears auto-connect
 until another selection succeeds. Forgetting a bike leaves Android pairing intact.
 
-After a verified link drops, the app tries the saved address after 3.5 seconds.
-If that handshake fails, it tries the same address once more after 2 seconds.
-This extra attempt does not advance the backoff. Android 10 and 11 always
-retry the saved address directly, even with Location access. Only manual
-discovery scans on these versions. On Android 12 and later a second failure
-or a failed initial handshake schedules an address-filtered scan when permitted.
-Without scan access the app retries the saved address directly.
-Scans time out after 20 seconds. The retry delay doubles from 3.5 seconds to a
-60-second cap. Scans switch from low latency to balanced and then low power
-at the cap. A successful link or a manual retry resets the delay.
+When Android reports a disconnect on a verified link, the app retries the saved
+address after 1 second. On Android 10 and 11, a timed-out operation can leave
+the old link alive briefly, so the app waits 5 seconds in that case. Other
+link failures use 3.5 seconds. Playback pauses as soon as the loss is detected.
+
+The first recovery attempt allows 7 seconds to connect. If it fails, the app
+waits 1 second before trying the saved address again with the normal 15-second
+connection timeout. Each subsequent setup step has its own 5-second timeout.
+
+After both recovery attempts fail or an initial connection fails, normal
+backoff starts at 3.5 seconds and doubles up to 60 seconds. A successful link
+or a manual retry resets the delay. Android 10 and 11 always retry directly,
+even with Location access. Only manual discovery scans on these versions.
+On Android 12 and later, backoff alternates address-filtered scans with direct
+connections when scan access is available. Otherwise it uses direct connections.
+Scans time out after 20 seconds and switch from balanced to low power at the cap.
 
 The HUD and **Bikes** show the reason for a failure. A countdown appears only
 for scheduled retries and uses the same uptime deadline as the Bluetooth handler.
@@ -181,7 +187,9 @@ skip counters advance together, Next wins, except during initialization when
 the trailing markers first change to `FF`.
 
 A 26-byte switch packet with `FF` at offsets 17–19 identifies this
-profile. Bytes 6–9 toggle between 0 and 1. Both edges count. Simultaneous
+profile. When these three markers change from zero to `FF` together, the
+packet establishes a new baseline. This prevents a restored Next bit from
+skipping a track on reconnect. Bytes 6–9 toggle between 0 and 1. Both edges count. Simultaneous
 skip changes are ignored. Volume returns to zero on release, so zero is idle
 even at the last bar. Use Android's volume control to mute on this profile.
 

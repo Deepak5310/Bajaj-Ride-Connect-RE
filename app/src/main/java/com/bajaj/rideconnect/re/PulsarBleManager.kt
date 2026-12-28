@@ -132,7 +132,7 @@ class PulsarBleManager(context: Context) {
     private fun scheduleReconnect(phase: LinkPhase, detail: LinkDetail) {
         val target = bikes.value.preferred ?: return
         mainHandler.removeCallbacks(reconnectRunnable)
-        val delay = retry.next(phase)
+        val delay = retry.next(phase, detail)
         val deadline = SystemClock.uptimeMillis() + delay
         _connectionState.value = BleConnectionState(LinkPhase.RETRY, target.name, target.address, detail, deadline)
         Log.i(TAG, "Retry in ${delay}ms")
@@ -390,7 +390,7 @@ class PulsarBleManager(context: Context) {
             monitor = monitor,
             onAck = { onControlAck?.invoke() }
         )
-        session?.connect()
+        session?.connect(retry.shortConnect)
     }
 
     private fun startStep(device: BluetoothDevice, step: Step): Boolean {
