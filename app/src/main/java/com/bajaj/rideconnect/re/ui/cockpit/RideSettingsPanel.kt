@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.bajaj.rideconnect.re.BuildConfig
 import com.bajaj.rideconnect.re.R
 import com.bajaj.rideconnect.re.RideOption
 import compose.icons.FeatherIcons
@@ -46,6 +47,11 @@ internal fun RideSettingsPanel(hud: HudState, enabled: (RideOption) -> Boolean, 
                 Icon(FeatherIcons.ChevronRight, null, tint = colors.primary)
             }
         }
+        Text(
+            stringResource(R.string.app_version, stringResource(R.string.app_name), BuildConfig.VERSION_NAME),
+            modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp),
+            style = type.bodySmall, color = colors.onSurfaceVariant
+        )
     }
 }
 
