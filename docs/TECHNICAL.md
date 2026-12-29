@@ -27,7 +27,7 @@ later the app also requests permission to show the foreground service notificati
 
 ### Manual release APK
 
-Open **Actions → Android Release → Run workflow**, select `compose-app` and
+Open **Actions → Android Release → Run workflow**, select `main` and
 start the run. Download the APK from **Artifacts** on the run summary.
 The [release workflow](../.github/workflows/release.yml) runs both JVM suites,
 release lint and the optimized APK checks. It skips the debug APK and emulator.
@@ -267,7 +267,7 @@ including volume and HUD dismissal, are blocked. Touch controls, battery sync an
 
 ## Testing without a motorcycle
 
-Every push to `compose-app` triggers [Android CI](../.github/workflows/build.yml).
+Every push to `main` triggers [Android CI](../.github/workflows/build.yml).
 It runs JVM tests and lint for both variants, builds both APKs and checks ZIP
 integrity, alignment, debuggability, debug signing and the release R8 mapping.
 CI installs missing emulator packages and starts a fresh Android 11 emulator
