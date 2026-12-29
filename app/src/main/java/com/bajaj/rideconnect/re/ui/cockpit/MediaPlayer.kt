@@ -69,7 +69,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 // Sample a small grid once per cover. Hardware bitmaps do not support CPU pixel reads.
-private fun Bitmap.coverTint(): Color? {
+internal fun Bitmap.coverTint(): Color? {
     if (isRecycled || config == Bitmap.Config.HARDWARE) return null
     var tint: Color? = null
     var best = 0.15f
@@ -88,6 +88,7 @@ private fun Bitmap.coverTint(): Color? {
 @Composable
 internal fun MediaPlayer(
     track: MediaTrackInfo,
+    coverTint: Color?,
     positionSeconds: () -> Int,
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
@@ -96,8 +97,8 @@ internal fun MediaPlayer(
     onRequestAccess: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val wash = remember(track.albumArt, colors) {
-        val tint = track.albumArt?.coverTint()?.copy(alpha = 0.22f)?.compositeOver(colors.surface)
+    val wash = remember(coverTint, colors) {
+        val tint = coverTint?.copy(alpha = 0.22f)?.compositeOver(colors.surface)
         Brush.linearGradient(listOf(tint ?: colors.primaryContainer, colors.surface))
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(wash)) {

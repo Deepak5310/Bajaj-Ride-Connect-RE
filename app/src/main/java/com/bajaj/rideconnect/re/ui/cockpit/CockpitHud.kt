@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.togetherWith
@@ -52,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -133,6 +136,7 @@ internal fun CockpitHud(
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val rotateToastText = stringResource(R.string.toast_rotate_landscape)
     val showDock = isLandscape && !hud.collapsed
+    val coverTint = remember(mediaInfo.albumArt) { mediaInfo.albumArt?.coverTint() }
 
     val notice = hud.notice
     LaunchedEffect(notice) {
@@ -208,14 +212,14 @@ internal fun CockpitHud(
                                 onTimelineVisible(true)
                                 onDispose { onTimelineVisible(false) }
                             }
-                            MediaPlayer(mediaInfo, positionSeconds, onPlayPauseToggle, onSkipPrevious, onSkipNext, onSeek, onRequestNotificationPermission)
+                            MediaPlayer(mediaInfo, coverTint, positionSeconds, onPlayPauseToggle, onSkipPrevious, onSkipNext, onSeek, onRequestNotificationPermission)
                         }
                     }
                 }
                 if (page != DockPage.BIKES) BikeControls(connection, { page = DockPage.BIKES }, onExitApp)
             }
         } else {
-            EdgeTab(isLandscape, connection, mediaInfo, notice, onPillDrag, onPillDragEnd) {
+            EdgeTab(isLandscape, connection, mediaInfo, coverTint, notice, onPillDrag, onPillDragEnd) {
                 if (isLandscape) {
                     hud.collapse(false)
                 } else {
@@ -377,6 +381,7 @@ private fun EdgeTab(
     landscape: Boolean,
     connection: BleConnectionState,
     track: MediaTrackInfo,
+    coverTint: Color?,
     notice: PillNotice?,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
@@ -385,6 +390,13 @@ private fun EdgeTab(
     val colors = MaterialTheme.colorScheme
     val description = stringResource(if (landscape) R.string.cd_expand_hud else R.string.cd_rotate_screen)
     val playing = track.isPlaying && track.title.isNotBlank()
+    val backdrop = if (playing && (notice == null || notice is PillNotice.Track)) {
+        val tint by animateColorAsState(coverTint ?: Color.Transparent, tween(400), label = "Pill artwork")
+        Modifier.drawWithCache {
+            val wash = Brush.horizontalGradient(listOf(tint, tint.copy(alpha = 0f)))
+            onDrawBehind { drawRect(wash, alpha = 0.16f) }
+        }
+    } else Modifier
     val label = when (notice) {
         is PillNotice.Volume -> stringResource(R.string.pill_volume, notice.level)
         is PillNotice.Track -> notice.title
@@ -414,7 +426,7 @@ private fun EdgeTab(
             }
     ) {
         Row(
-            modifier = Modifier.padding(start = 12.dp, end = 8.dp),
+            modifier = backdrop.padding(start = 12.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
