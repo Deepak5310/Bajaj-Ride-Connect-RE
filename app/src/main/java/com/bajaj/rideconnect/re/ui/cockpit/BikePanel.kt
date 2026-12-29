@@ -112,7 +112,7 @@ internal fun BikePanel(manager: PulsarBleManager, connection: BleConnectionState
             if (pending == null && sections.all { it.second.isEmpty() }) item {
                 Text(stringResource(R.string.bikes_hint), Modifier.padding(12.dp), style = type.bodyMedium, color = colors.onSurfaceVariant)
             }
-            for ((title, group) in sections) {
+            for ([title, group] in sections) {
                 if (group.isEmpty()) continue
                 item { Text(stringResource(title), Modifier.padding(start = 12.dp, top = 10.dp), color = colors.onSurfaceVariant, style = type.labelSmall) }
                 items(group, key = { it.address }) { bike ->

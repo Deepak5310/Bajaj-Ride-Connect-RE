@@ -25,9 +25,9 @@ internal class ReconnectPolicy(private val sdkInt: Int) {
             else -> Attempt.NORMAL
         }
         // A timed-out read can precede Android's actual link teardown by several seconds.
-        if (attempt == Attempt.RECONNECT) return when {
-            detail == LinkDetail.LINK_LOST -> 1_000L
-            detail == LinkDetail.NO_RESPONSE && sdkInt < Build.VERSION_CODES.S -> 5_000L
+        if (attempt == Attempt.RECONNECT) return when (detail) {
+            LinkDetail.LINK_LOST -> 1_000L
+            LinkDetail.NO_RESPONSE if sdkInt < Build.VERSION_CODES.S -> 5_000L
             else -> INITIAL_MS
         }
         if (attempt == Attempt.QUICK_RETRY) return 1_000L
