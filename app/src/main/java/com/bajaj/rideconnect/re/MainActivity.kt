@@ -99,7 +99,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestOverlayPermission() {
-        if (Settings.canDrawOverlays(this)) return
         isRequestingOverlay = true
         hasRequestedOverlay = true
         try {

@@ -440,8 +440,7 @@ private fun EdgeTab(
                 modifier = Modifier.widthIn(max = if (landscape) 96.dp else 76.dp).basicMarquee()
             )
             if (notice == null && playing && (connection.isConnected || connection.busy)) {
-                val color = if (connection.isConnected) colors.secondary else colors.primary
-                Box(Modifier.size(6.dp).background(color, CircleShape))
+                Box(Modifier.size(6.dp).background(accent, CircleShape))
             }
             Icon(FeatherIcons.ChevronRight, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
         }

@@ -201,9 +201,9 @@ class PulsarBleManager(context: Context) {
 
     private fun pairedBikes(): List<Bike> = try {
         getAdapter()?.bondedDevices.orEmpty().mapNotNull { device ->
+            if (bikes.value.saved.any { it.address == device.address }) return@mapNotNull null
             val name = getDeviceName(device)
-            val known = bikes.value.saved.any { it.address == device.address }
-            if (!known && (hasClusterName(name) || device.uuids?.any { it.uuid == SERVICE_UUID } == true)) {
+            if (hasClusterName(name) || device.uuids?.any { it.uuid == SERVICE_UUID } == true) {
                 Bike(device.address, name.orEmpty())
             } else null
         }.sortedBy { it.name }
@@ -457,12 +457,16 @@ class PulsarBleManager(context: Context) {
             try {
                 gatt.disconnect()
             } catch (e: SecurityException) {
-                Log.w(TAG, "GATT disconnect failed: ${e.message}")
+                Log.w(TAG, "Bluetooth permission revoked during GATT disconnect", e)
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "GATT disconnect failed", e)
             }
             try {
                 gatt.close()
             } catch (e: SecurityException) {
-                Log.w(TAG, "GATT close failed: ${e.message}")
+                Log.w(TAG, "Bluetooth permission revoked during GATT close", e)
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "GATT close failed", e)
             }
         }
     }

@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.ContextCompat
 
 class DeviceStateMonitor(
@@ -106,12 +107,21 @@ class DeviceStateMonitor(
     fun stop() {
         if (!isRunning) return
         isRunning = false
-        context.unregisterReceiver(stateReceiver)
-        context.contentResolver.unregisterContentObserver(volumeObserver)
         handler.removeCallbacksAndMessages(null)
+        try {
+            context.unregisterReceiver(stateReceiver)
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "State receiver already unregistered", e)
+        }
+        try {
+            context.contentResolver.unregisterContentObserver(volumeObserver)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Failed to unregister volume observer", e)
+        }
     }
 
     companion object {
+        private const val TAG = "DeviceStateMonitor"
         private const val TYPE_BLE_HEADSET = 26
         private const val TYPE_BLE_SPEAKER = 27
 

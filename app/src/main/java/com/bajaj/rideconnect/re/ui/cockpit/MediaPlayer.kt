@@ -203,8 +203,8 @@ private fun Timeline(track: MediaTrackInfo, positionSeconds: () -> Int, onSeek: 
         track.durationSec > 0 -> (seconds.toFloat() / track.durationSec).coerceIn(0f, 1f)
         else -> 0f
     }
-    val label = stringResource(R.string.media_seek)
     val seek = if (canSeek) {
+        val label = stringResource(R.string.media_seek)
         Modifier.semantics {
             contentDescription = label
             progressBarRangeInfo = ProgressBarRangeInfo(position, 0f..1f)
