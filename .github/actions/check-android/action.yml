@@ -25,12 +25,14 @@ runs:
         if [[ "$INCLUDE_DEBUG" == true ]]; then
           tasks+=(:app:lintDebug :app:assembleDebug)
         fi
-        ./gradlew -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --build-cache --continue "${tasks[@]}"
+        ./gradlew -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false --build-cache --continue "${tasks[@]}" | tee "$RUNNER_TEMP/gradle.log"
+        echo "Gradle completed in ${SECONDS}s." >> "$GITHUB_STEP_SUMMARY"
+        grep -E '^[0-9]+ actionable tasks:' "$RUNNER_TEMP/gradle.log" >> "$GITHUB_STEP_SUMMARY" || true
 
     - name: Summarize tests and enforce clean lint
       if: ${{ !cancelled() }}
       shell: bash
-      run: python3 "$GITHUB_ACTION_PATH/reports.py" "${{ inputs.include-debug-apk }}" >> "$GITHUB_STEP_SUMMARY"
+      run: python3 "$GITHUB_ACTION_PATH/reports.py" "${{ inputs.include-debug-apk }}" | tee -a "$GITHUB_STEP_SUMMARY"
 
     - name: Upload test and lint reports
       if: ${{ !cancelled() }}
@@ -48,6 +50,7 @@ runs:
       shell: bash
       env:
         INCLUDE_DEBUG: ${{ inputs.include-debug-apk }}
+        JDK_JAVA_OPTIONS: --enable-native-access=ALL-UNNAMED
       run: |
         tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
         echo "$tools" >> "$GITHUB_PATH"
@@ -58,7 +61,8 @@ runs:
           metadata=$("$tools/aapt2" dump badging "$1")
           local debuggable=false
           if grep -q '^application-debuggable' <<< "$metadata"; then debuggable=true; fi
-          [[ "$debuggable" == "$2" ]]
+          [[ "$debuggable" == "$2" ]] || { echo "::error::Unexpected debuggability for $1"; return 1; }
+          printf -- '- %s (%s bytes)\n' "${1##*/}" "$(stat -c %s "$1")" | tee -a "$GITHUB_STEP_SUMMARY"
         }
         test -s app/build/outputs/mapping/release/mapping.txt
         check_apk app/build/outputs/apk/release/app-release-unsigned.apk false

@@ -22,60 +22,87 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Start Android 11 while Gradle builds the APKs
+        id: emulator
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          tools=
+          for bin in "$ANDROID_HOME"/cmdline-tools/{latest,[0-9]*}/bin; do
+            [[ -x "$bin/sdkmanager" && -x "$bin/avdmanager" ]] || continue
+            tools="$bin"
+            break
+          done
+          if [[ -z "$tools" ]]; then
+            echo "::error::Missing Android command-line tools under $ANDROID_HOME/cmdline-tools"
+            exit 1
+          fi
+          sudo chown "$(id -u)" /dev/kvm
+          image='system-images;android-30;default;x86_64'
+          packages=()
+          [[ -x "$ANDROID_HOME/emulator/emulator" ]] || packages+=(emulator)
+          [[ -x "$ANDROID_HOME/platform-tools/adb" ]] || packages+=(platform-tools)
+          [[ -f "$ANDROID_HOME/${image//;//}/system.img" ]] || packages+=("$image")
+          if (( ${#packages[@]} )); then
+            "$tools/sdkmanager" --sdk_root="$ANDROID_HOME" --install "${packages[@]}"
+          fi
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          "$tools/avdmanager" create avd --force --name hud --package "$image" <<< no
+          "$ANDROID_HOME/platform-tools/adb" start-server
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          # The hosted runner is disposable. Avoid restoring or saving a full AVD snapshot.
+          nohup "$ANDROID_HOME/emulator/emulator" -avd hud -port 5554 -accel on -cores 2 \
+            -no-window -no-snapshot -gpu swiftshader -noaudio -no-boot-anim -camera-back none \
+            </dev/null >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          echo "Android 11 SDK and AVD setup took ${SECONDS}s." | tee -a "$GITHUB_STEP_SUMMARY"
+
       - uses: ./.github/actions/check-android
         with:
           include-debug-apk: "true"
 
-      - name: Allow the runner to use KVM
-        run: sudo chown "$(id -u)" /dev/kvm
-
-      - name: Sign a disposable copy of the optimized APK with the runner's debug key
+      - name: Sign the optimized HUD test APK with a temporary key
+        env:
+          JDK_JAVA_OPTIONS: --enable-native-access=ALL-UNNAMED
         run: |
-          apksigner sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey \
-            --ks-pass pass:android --key-pass pass:android --out "$RUNNER_TEMP/release-test.apk" \
+          keystore="$RUNNER_TEMP/hud-test.p12"
+          trap 'rm -f "$keystore"' EXIT
+          keytool -genkeypair -keystore "$keystore" -storetype PKCS12 -storepass android \
+            -alias hud -keyalg RSA -keysize 2048 -validity 2 -dname "CN=HUD CI"
+          apksigner sign --ks "$keystore" --ks-key-alias hud --ks-pass pass:android \
+            --out "$RUNNER_TEMP/release-test.apk" \
             app/build/outputs/apk/release/app-release-unsigned.apk
           apksigner verify "$RUNNER_TEMP/release-test.apk"
 
-      - name: Restore Android 11 snapshot
-        id: avd
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.android/avd
-          key: android-30-x86_64-${{ runner.os }}-v1
-
-      - name: Boot a clean emulator for the cache
-        if: steps.avd.outputs.cache-hit != 'true'
-        timeout-minutes: 5
-        uses: &emulator reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 30
-          arch: x86_64
-          emulator-boot-timeout: 180
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: adb shell getprop sys.boot_completed
-
-      - name: Cache the snapshot before installing either APK
-        if: steps.avd.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: ~/.android/avd
-          key: ${{ steps.avd.outputs.cache-primary-key }}
+      - name: Wait for ADB and Android package manager
+        id: boot
+        timeout-minutes: 4
+        run: |
+          timeout 180 adb -s emulator-5554 wait-for-device shell '
+            until [ "$(getprop sys.boot_completed)" = 1 ] && pm path android | grep -q "^package:"; do
+              sleep 1
+            done'
+          echo "Remaining emulator wait after build was ${SECONDS}s." | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Check debug and optimized release HUDs
         id: hud
         timeout-minutes: 7
-        uses: *emulator
-        with:
-          api-level: 30
-          arch: x86_64
-          force-avd-creation: false
-          emulator-boot-timeout: 180
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
-          script: python3 .github/scripts/check-hud.py
+        env:
+          ANDROID_SERIAL: emulator-5554
+        run: python3 .github/scripts/check-hud.py
+
+      - name: Stop emulator and retain startup logs on failure
+        if: always() && steps.emulator.outcome == 'success'
+        run: |
+          if [[ "${{ job.status }}" == failure ]]; then
+            mkdir -p hud-failure
+            cp "$RUNNER_TEMP/emulator.log" hud-failure/
+            tail -n 50 hud-failure/emulator.log
+          fi
+          timeout 10 adb -s emulator-5554 emu kill || true
 
       - name: Upload emulator failure evidence
-        if: failure() && steps.hud.outcome == 'failure'
+        if: failure() && steps.emulator.outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: hud-failure

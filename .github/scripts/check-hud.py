@@ -86,12 +86,15 @@ def main():
     if not adb("get-serialno").startswith("emulator-"):
         raise RuntimeError("HUD checks require an emulator")
 
+    started = time.monotonic()
     stage = "emulator setup"
     try:
         adb("shell", "svc", "power", "stayon", "true")
         adb("shell", "settings", "put", "system", "screen_off_timeout", "600000")
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
         adb("shell", "wm", "dismiss-keyguard")
+        for scale in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+            adb("shell", "settings", "put", "global", scale, "0")
         adb("shell", "wm", "set-fix-to-user-rotation", "enabled")
         adb("shell", "wm", "set-user-rotation", "lock", "1")
         wait_for("landscape", lambda: "-land-" in adb("shell", "am", "get-config"), timeout=15)
@@ -102,9 +105,13 @@ def main():
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
             print("### HUD checks on Android 11\n", file=summary)
             for stage, app in (("Debug", NAMESPACE + ".debug"), ("Optimized release", NAMESPACE)):
+                print(f"Checking {stage} HUD", flush=True)
                 elapsed = check_hud(app)
-                print(f"- {stage} passed. Auto-collapse after {elapsed:.2f}s.", file=summary)
                 adb("uninstall", app)
+                result = f"- {stage} passed. Auto-collapse after {elapsed:.2f}s."
+                print(result, flush=True)
+                print(result, file=summary)
+            print(f"\nHUD checks took {time.monotonic() - started:.1f}s.", file=summary)
     except Exception as error:
         print(f"::error::{stage}: {error}")
         collect_failure()

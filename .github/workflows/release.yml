@@ -22,6 +22,7 @@ jobs:
         id: apk
         shell: bash
         env:
+          JDK_JAVA_OPTIONS: --enable-native-access=ALL-UNNAMED
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}

@@ -270,18 +270,21 @@ including volume and HUD dismissal, are blocked. Touch controls, battery sync an
 Every push to `compose-app` triggers [Android CI](../.github/workflows/build.yml).
 It runs JVM tests and lint for both variants, builds both APKs and checks ZIP
 integrity, alignment, debuggability, debug signing and the release R8 mapping.
-CI caches a clean Android 11 emulator snapshot before installing the app.
-It tests the debug APK and an optimized release copy signed with the runner's
-debug key. It installs both APKs side by side and tests each HUD separately.
+CI installs missing emulator packages and starts a fresh Android 11 emulator
+while Gradle builds the APKs. Tests wait for Android and its package manager.
+CI signs a copy of the optimized release APK with a temporary test key and
+deletes the key after signing. It installs both APKs side by side and tests each HUD separately.
 The test waits for the landscape HUD to
 collapse, taps the visible capsule and times the next collapse. It allows
 11.5–15 seconds for the 12-second timer, including input and polling delays.
 Real BLE timing still needs a physical cluster.
 
-The run summary shows test counts and lint findings. Lint warnings fail the check.
+The run summary shows SDK setup time, Gradle duration and task counts, APK sizes,
+remaining boot wait, HUD timings, test counts and lint findings. Lint warnings fail the check.
 Download `android-reports` for details or `app-debug` for the debug APK.
-On a HUD test failure, `hud-failure` retains the emulator screenshot, recent
-Logcat output and window state for three days when ADB is available.
+If a check fails after emulator launch, `hud-failure` retains the emulator log for three days.
+HUD failures also include the screenshot, recent Logcat output and window state
+when ADB is available.
 Release APK downloads remain manual. To reproduce the Gradle checks locally,
 use the wrapper below or `.\gradlew.bat` on Windows.
 
