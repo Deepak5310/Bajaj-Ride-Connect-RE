@@ -87,7 +87,7 @@
     <string name="pill_reconnecting">Reconnecting</string>
 
     <string name="ride_settings">Ride settings</string>
-    <string name="app_version" translatable="false">%1$s v%2$s</string>
+    <string name="app_version" translatable="false">v%1$s</string>
     <string name="ride_keep_open">Keep HUD open</string>
     <string name="hud_pinned">Auto-collapse off</string>
     <string name="hud_auto">Collapses after %1$ds</string>
