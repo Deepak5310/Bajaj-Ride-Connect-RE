@@ -181,7 +181,7 @@ private fun BikeRow(
                 connect(bike.address)
             }.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.Center
         ) {
-            Text(bike.label(), Modifier.basicMarquee(), style = type.labelLarge, color = colors.onSurface, maxLines = 1)
+            Text(bike.label(), Modifier.basicMarquee(), style = type.titleSmall, color = colors.onSurface, maxLines = 1)
             Text(stringResource(R.string.bike_connection, stringResource(status), bike.address.takeLast(5)),
                 Modifier.basicMarquee(), style = type.bodySmall, color = accent, maxLines = 1)
             if (failed || (active && connection.phase == LinkPhase.RETRY)) {

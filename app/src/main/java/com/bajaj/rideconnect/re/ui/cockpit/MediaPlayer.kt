@@ -1,5 +1,6 @@
 package com.bajaj.rideconnect.re.ui.cockpit
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,12 +36,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -55,14 +57,33 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.get
 import com.bajaj.rideconnect.re.R
 import com.bajaj.rideconnect.re.formatSeconds
+import com.bajaj.rideconnect.re.ui.theme.spaciousHud
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Lock
 import compose.icons.feathericons.Music
 import compose.icons.feathericons.Pause
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+// Sample a small grid once per cover. Hardware bitmaps do not support CPU pixel reads.
+private fun Bitmap.coverTint(): Color? {
+    if (isRecycled || config == Bitmap.Config.HARDWARE) return null
+    var tint: Color? = null
+    var best = 0.15f
+    for (y in 1..5) for (x in 1..5) {
+        val pixel = Color(this[width * x / 6, height * y / 6])
+        val [r, g, b, alpha] = pixel
+        val chroma = (maxOf(r, g, b) - minOf(r, g, b)) * alpha
+        if (chroma > best) {
+            best = chroma
+            tint = pixel
+        }
+    }
+    return tint
+}
 
 @Composable
 internal fun MediaPlayer(
@@ -75,24 +96,25 @@ internal fun MediaPlayer(
     onRequestAccess: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    BoxWithConstraints(
-        Modifier.fillMaxSize().drawWithCache {
-            val wash = Brush.radialGradient(
-                colors = listOf(colors.primaryContainer, colors.surface),
-                center = Offset.Zero,
-                radius = size.maxDimension * 0.92f
-            )
-            onDrawBehind { drawRect(wash) }
-        }
-    ) {
+    val wash = remember(track.albumArt, colors) {
+        val tint = track.albumArt?.coverTint()?.copy(alpha = 0.22f)?.compositeOver(colors.surface)
+        Brush.linearGradient(listOf(tint ?: colors.primaryContainer, colors.surface))
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().background(wash)) {
         val compact = maxHeight < 190.dp || maxWidth < 188.dp
+        val spacious = spaciousHud && maxHeight >= 232.dp && maxWidth >= 220.dp
         val inset = if (compact) 10.dp else 14.dp
         val content = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(inset)
         if (track.hasPermission) {
-            Column(content, verticalArrangement = Arrangement.SpaceBetween) {
-                TrackDetails(track, artSize = if (compact) 48.dp else 56.dp)
-                Timeline(track, positionSeconds, onSeek)
-                TransportControls(track.isPlaying, onPlayPause, onPrevious, onNext)
+            val artSize = when {
+                compact -> 48.dp
+                spacious -> 68.dp
+                else -> 56.dp
+            }
+            Column(content, verticalArrangement = Arrangement.spacedBy(if (spacious) 12.dp else 0.dp, Alignment.CenterVertically)) {
+                TrackDetails(track, artSize)
+                Timeline(track, positionSeconds, onSeek, spacious)
+                TransportControls(track.isPlaying, onPlayPause, onPrevious, onNext, spacious)
             }
         } else {
             Column(
@@ -116,6 +138,7 @@ internal fun MediaPlayer(
 @Composable
 private fun TrackDetails(track: MediaTrackInfo, artSize: Dp) {
     val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
     val artwork = track.albumArt
     val empty = track.title.isBlank() && track.artist.isBlank()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -144,7 +167,7 @@ private fun TrackDetails(track: MediaTrackInfo, artSize: Dp) {
                     }
                     Text(
                         track.source.ifEmpty { stringResource(R.string.media_source_default) },
-                        style = MaterialTheme.typography.labelSmall,
+                        style = type.labelSmall,
                         color = if (track.isPlaying) colors.primary else colors.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
@@ -152,13 +175,13 @@ private fun TrackDetails(track: MediaTrackInfo, artSize: Dp) {
             }
             Text(
                 track.title.ifEmpty { stringResource(R.string.media_no_track) },
-                style = MaterialTheme.typography.titleMedium,
+                style = type.titleMedium,
                 color = colors.onSurface, maxLines = 1, modifier = Modifier.basicMarquee()
             )
             if (empty || track.artist.isNotBlank()) {
                 Text(
                     if (empty) stringResource(R.string.media_open_player) else track.artist,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = type.bodyMedium,
                     color = colors.onSurfaceVariant,
                     maxLines = if (empty) 2 else 1, overflow = TextOverflow.Ellipsis
                 )
@@ -168,31 +191,34 @@ private fun TrackDetails(track: MediaTrackInfo, artSize: Dp) {
 }
 
 @Composable
-private fun TransportControls(playing: Boolean, onPlayPause: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit) {
+private fun TransportControls(playing: Boolean, onPlayPause: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit, spacious: Boolean) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    val skipSize = if (spacious) 28.dp else 24.dp
+    val playSize = if (spacious) 64.dp else 56.dp
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
             Icon(
                 painterResource(R.drawable.ic_hud_skip), stringResource(R.string.media_action_prev),
-                Modifier.size(24.dp).scale(-1f, 1f), tint = colors.onSurface
+                Modifier.size(skipSize).scale(-1f, 1f), tint = colors.onSurface
             )
         }
-        IconButton(onClick = onPlayPause, modifier = Modifier.size(56.dp).background(colors.primary, CircleShape)) {
+        IconButton(onClick = onPlayPause, modifier = Modifier.size(playSize).background(colors.primary, CircleShape)) {
             Icon(
                 painterResource(if (playing) R.drawable.ic_hud_pause else R.drawable.ic_hud_play),
                 stringResource(if (playing) R.string.media_pause else R.string.media_play),
-                Modifier.size(28.dp), tint = colors.onPrimary
+                Modifier.size(playSize / 2), tint = colors.onPrimary
             )
         }
         IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
-            Icon(painterResource(R.drawable.ic_hud_skip), stringResource(R.string.media_action_next), Modifier.size(24.dp), tint = colors.onSurface)
+            Icon(painterResource(R.drawable.ic_hud_skip), stringResource(R.string.media_action_next), Modifier.size(skipSize), tint = colors.onSurface)
         }
     }
 }
 
 @Composable
-private fun Timeline(track: MediaTrackInfo, positionSeconds: () -> Int, onSeek: (Float) -> Unit) {
+private fun Timeline(track: MediaTrackInfo, positionSeconds: () -> Int, onSeek: (Float) -> Unit, spacious: Boolean) {
     val colors = MaterialTheme.colorScheme
+    val timerStyle = MaterialTheme.typography.labelMedium
     val canSeek = track.canSeek
     var isDragging by remember(canSeek) { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
@@ -245,7 +271,7 @@ private fun Timeline(track: MediaTrackInfo, positionSeconds: () -> Int, onSeek: 
 
     Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(seek), verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
         Canvas(Modifier.fillMaxWidth().height(12.dp)) {
-            val stroke = 3.dp.toPx()
+            val stroke = (if (spacious) 4.dp else 3.dp).toPx()
             val start = Offset(stroke / 2, center.y)
             val end = Offset(size.width - stroke / 2, center.y)
             drawLine(colors.outline, start, end, stroke, StrokeCap.Round)
@@ -256,8 +282,8 @@ private fun Timeline(track: MediaTrackInfo, positionSeconds: () -> Int, onSeek: 
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatSeconds(seconds), style = MaterialTheme.typography.labelMedium, color = if (isDragging) colors.primary else colors.onSurface)
-            Text(track.totalDuration, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            Text(formatSeconds(seconds), style = timerStyle, color = if (isDragging) colors.primary else colors.onSurface)
+            Text(track.totalDuration, style = timerStyle, color = colors.onSurfaceVariant)
         }
     }
 }

@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,6 +64,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.bajaj.rideconnect.re.BleConnectionState
 import com.bajaj.rideconnect.re.ControlMonitor
 import com.bajaj.rideconnect.re.LinkPhase
@@ -71,6 +73,7 @@ import com.bajaj.rideconnect.re.R
 import com.bajaj.rideconnect.re.RideOption
 import com.bajaj.rideconnect.re.retrySeconds
 import com.bajaj.rideconnect.re.ui.theme.MyPulsarTheme
+import com.bajaj.rideconnect.re.ui.theme.spaciousHud
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ArrowLeft
 import compose.icons.feathericons.Bluetooth
@@ -240,6 +243,7 @@ private fun DockHeader(hud: HudState, page: DockPage, monitor: ControlMonitor?, 
         BoxWithConstraints(Modifier.weight(1f).padding(start = 4.dp)) {
             val compact = maxWidth < 100.dp
             val showMark = music && !monitorOnly
+            val fitName = showMark && !compact && spaciousHud
             val titleStyle = when {
                 !compact -> type.titleMedium
                 showMark -> type.labelMedium
@@ -249,7 +253,11 @@ private fun DockHeader(hud: HudState, page: DockPage, monitor: ControlMonitor?, 
                 if (showMark) {
                     Icon(painterResource(R.drawable.ic_hud_mark), null, Modifier.size(if (compact) 16.dp else 22.dp), tint = Color.Unspecified)
                 }
-                Text(stringResource(title), style = titleStyle, color = if (monitorOnly) colors.primary else colors.onBackground, maxLines = 2)
+                Text(
+                    stringResource(title), style = titleStyle, color = if (monitorOnly) colors.primary else colors.onBackground,
+                    maxLines = if (fitName) 1 else 2,
+                    autoSize = if (fitName) TextAutoSize.StepBased(type.labelMedium.fontSize, titleStyle.fontSize, 1.sp) else null
+                )
             }
         }
         IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
@@ -261,7 +269,7 @@ private fun DockHeader(hud: HudState, page: DockPage, monitor: ControlMonitor?, 
                     DockPage.DIAGNOSTICS -> FeatherIcons.ArrowLeft
                 },
                 stringResource(label),
-                Modifier.size(20.dp),
+                Modifier.size(if (spaciousHud) 22.dp else 20.dp),
                 tint = if (music) colors.onSurfaceVariant else colors.primary
             )
         }
@@ -300,6 +308,7 @@ private fun BleConnectionState.title(): String = if (phase == LinkPhase.RETRY) s
 @Composable
 private fun BikeControls(connection: BleConnectionState, onBikeClick: () -> Unit, onExitApp: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val spacious = spaciousHud
     var confirm by remember { mutableStateOf(false) }
     LaunchedEffect(confirm) {
         if (confirm) {
@@ -334,12 +343,12 @@ private fun BikeControls(connection: BleConnectionState, onBikeClick: () -> Unit
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.size(if (feedback) 28.dp else 34.dp).background(accent.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(FeatherIcons.Bluetooth, null, Modifier.size(18.dp), tint = accent)
+                    Icon(FeatherIcons.Bluetooth, null, Modifier.size(if (spacious) 22.dp else 18.dp), tint = accent)
                     if (connection.busy) ConnectionSpinner(accent)
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
-                        connection.title(), style = if (retrying) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                        connection.title(), style = if (retrying) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleSmall,
                         color = colors.onSurface, maxLines = 1, modifier = Modifier.basicMarquee()
                     )
                     Text(
@@ -357,7 +366,7 @@ private fun BikeControls(connection: BleConnectionState, onBikeClick: () -> Unit
                 if (!feedback) Icon(FeatherIcons.ChevronRight, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
             }
             IconButton(onClick = { confirm = true }, modifier = Modifier.size(48.dp)) {
-                Icon(FeatherIcons.Power, stringResource(R.string.action_exit), Modifier.size(20.dp), colors.onSurfaceVariant)
+                Icon(FeatherIcons.Power, stringResource(R.string.action_exit), Modifier.size(if (spacious) 24.dp else 20.dp), colors.onSurfaceVariant)
             }
         }
     }
