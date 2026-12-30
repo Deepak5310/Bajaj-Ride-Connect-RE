@@ -4,12 +4,9 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.widget.Toast
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -44,32 +41,38 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bajaj.rideconnect.re.BleConnectionState
 import com.bajaj.rideconnect.re.ControlMonitor
+import com.bajaj.rideconnect.re.HudEdge
 import com.bajaj.rideconnect.re.LinkPhase
 import com.bajaj.rideconnect.re.PillPosition
 import com.bajaj.rideconnect.re.R
@@ -105,6 +108,7 @@ data class MediaTrackInfo(
     val hasPermission: Boolean = true
 ) {
     val canSeek: Boolean get() = seekSupported && durationSec > 0
+    val coverTint: Color? by lazy(LazyThreadSafetyMode.NONE) { albumArt?.coverTint() }
 }
 
 private enum class DockPage { MUSIC, SETTINGS, DIAGNOSTICS, BIKES }
@@ -112,6 +116,8 @@ private enum class DockPage { MUSIC, SETTINGS, DIAGNOSTICS, BIKES }
 @Composable
 internal fun CockpitHud(
     modifier: Modifier = Modifier,
+    edge: HudEdge? = null,
+    dockHost: @Composable (@Composable () -> Unit) -> Unit = { it() },
     connection: BleConnectionState = BleConnectionState(),
     hud: HudState = remember { HudState() },
     monitor: ControlMonitor? = null,
@@ -132,11 +138,13 @@ internal fun CockpitHud(
     onExitApp: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val rotateToastText = stringResource(R.string.toast_rotate_landscape)
     val showDock = isLandscape && !hud.collapsed
-    val coverTint = remember(mediaInfo.albumArt) { mediaInfo.albumArt?.coverTint() }
+    val slide = remember { Animatable(if (showDock) 1f else 0f) }
+    var dockWindow by remember { mutableStateOf(showDock) }
+    val fullyOpen by remember { derivedStateOf { slide.value == 1f } }
+    var page by remember(dockWindow) { mutableStateOf(DockPage.MUSIC) }
 
     val notice = hud.notice
     LaunchedEffect(notice) {
@@ -146,26 +154,55 @@ internal fun CockpitHud(
         }
     }
 
-    var previousTrack by remember { mutableStateOf<Pair<String, String>?>(null) }
-    LaunchedEffect(mediaInfo.title, mediaInfo.artist, mediaInfo.isPlaying) {
-        if (mediaInfo.isPlaying && mediaInfo.title.isNotBlank()) {
-            val current = mediaInfo.title to mediaInfo.artist
-            if (!showDock && previousTrack != null && previousTrack != current) hud.notice = PillNotice.Track(current.first)
-            previousTrack = current
+    if (!showDock && edge == null) {
+        var previousTrack by remember { mutableStateOf<Pair<String, String>?>(null) }
+        LaunchedEffect(mediaInfo.title, mediaInfo.artist, mediaInfo.isPlaying) {
+            if (mediaInfo.isPlaying && mediaInfo.title.isNotBlank()) {
+                val current = mediaInfo.title to mediaInfo.artist
+                if (previousTrack != null && previousTrack != current) hud.notice = PillNotice.Track(current.first)
+                previousTrack = current
+            }
         }
     }
 
-    LaunchedEffect(showDock) { onExpandedChanged(showDock) }
+    LaunchedEffect(showDock, isLandscape) {
+        if (showDock) {
+            onExpandedChanged(true)
+            dockWindow = true
+        } else {
+            if (!isLandscape) slide.snapTo(0f)
+            else if (dockWindow) slide.animateTo(0f, tween(210))
+            dockWindow = false
+            onExpandedChanged(false)
+        }
+    }
+    val timelineVisible = if (showDock) page == DockPage.MUSIC else isLandscape && edge != null && mediaInfo.durationSec > 0
+    if (timelineVisible) DisposableEffect(onTimelineVisible) {
+        onTimelineVisible(true)
+        onDispose { onTimelineVisible(false) }
+    }
 
-    AnimatedContent(
-        targetState = showDock,
-        modifier = modifier,
-        contentAlignment = Alignment.CenterStart,
-        transitionSpec = { fadeIn(tween(150)) togetherWith ExitTransition.None using null },
-        label = "Cockpit"
-    ) { expanded ->
-        if (expanded) {
-            var page by remember { mutableStateOf(DockPage.MUSIC) }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val fromRight = edge?.onRight ?: rtl
+    val atEnd = fromRight != rtl
+    Box(modifier, contentAlignment = if (atEnd) Alignment.CenterEnd else Alignment.CenterStart) {
+        if (isLandscape && edge != null) {
+            if (!showDock || !fullyOpen) {
+                SmartEdge(edge, mediaInfo, positionSeconds, connection, (notice as? PillNotice.Volume)?.level) { hud.collapse(false) }
+            }
+        } else if (!dockWindow) {
+            EdgeTab(isLandscape, connection, mediaInfo, notice, onPillDrag, onPillDragEnd) {
+                if (isLandscape) hud.collapse(false)
+                else Toast.makeText(context, rotateToastText, Toast.LENGTH_SHORT).show()
+            }
+        }
+        if (isLandscape && dockWindow) dockHost {
+            // Start on the dock's own frame clock after its first layout.
+            if (showDock) LaunchedEffect(Unit) {
+                if (fullyOpen) return@LaunchedEffect
+                withFrameNanos {}
+                slide.animateTo(1f, tween(240))
+            }
             var touching by remember { mutableStateOf(false) }
             var interactions by remember { mutableIntStateOf(0) }
 
@@ -176,8 +213,10 @@ internal fun CockpitHud(
                 }
             }
 
+            val shape = if (atEnd) RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp)
+            else RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp)
             Column(
-                Modifier.fillMaxSize()
+                Modifier.fillMaxSize().graphicsLayer { translationX = (if (fromRight) size.width else -size.width) * (1f - slide.value) }
                     .pointerInput(Unit) {
                         // Reset the timer even when a child consumes the gesture.
                         awaitEachGesture {
@@ -193,10 +232,10 @@ internal fun CockpitHud(
                             }
                         }
                     }
-                    .clip(RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp)).background(MaterialTheme.colorScheme.background)
+                    .clip(shape).background(MaterialTheme.colorScheme.background)
                     .statusBarsPadding().padding(horizontal = 10.dp)
             ) {
-                DockHeader(hud, page, monitor) {
+                DockHeader(hud, page, monitor, fromRight) {
                     page = if (page == DockPage.MUSIC || page == DockPage.DIAGNOSTICS) DockPage.SETTINGS else DockPage.MUSIC
                 }
                 Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp))) {
@@ -207,31 +246,17 @@ internal fun CockpitHud(
                             hud, optionEnabled, onRideOptionChange,
                             onDiagnostics = monitor?.let { { page = DockPage.DIAGNOSTICS } }
                         )
-                        else -> {
-                            DisposableEffect(onTimelineVisible) {
-                                onTimelineVisible(true)
-                                onDispose { onTimelineVisible(false) }
-                            }
-                            MediaPlayer(mediaInfo, coverTint, positionSeconds, onPlayPauseToggle, onSkipPrevious, onSkipNext, onSeek, onRequestNotificationPermission)
-                        }
+                        else -> MediaPlayer(mediaInfo, positionSeconds, onPlayPauseToggle, onSkipPrevious, onSkipNext, onSeek, onRequestNotificationPermission)
                     }
                 }
                 if (page != DockPage.BIKES) BikeControls(connection, { page = DockPage.BIKES }, onExitApp)
-            }
-        } else {
-            EdgeTab(isLandscape, connection, mediaInfo, coverTint, notice, onPillDrag, onPillDragEnd) {
-                if (isLandscape) {
-                    hud.collapse(false)
-                } else {
-                    Toast.makeText(context, rotateToastText, Toast.LENGTH_SHORT).show()
-                }
             }
         }
     }
 }
 
 @Composable
-private fun DockHeader(hud: HudState, page: DockPage, monitor: ControlMonitor?, onSettings: () -> Unit) {
+private fun DockHeader(hud: HudState, page: DockPage, monitor: ControlMonitor?, fromRight: Boolean, onSettings: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val type = MaterialTheme.typography
     val monitorOnly = monitor?.monitorOnly == true
@@ -278,7 +303,7 @@ private fun DockHeader(hud: HudState, page: DockPage, monitor: ControlMonitor?, 
             )
         }
         IconButton(onClick = { hud.collapse(true) }, modifier = Modifier.size(48.dp)) {
-            Icon(FeatherIcons.ChevronLeft, stringResource(R.string.cd_collapse_hud), tint = colors.onSurface)
+            Icon(if (fromRight) FeatherIcons.ChevronRight else FeatherIcons.ChevronLeft, stringResource(R.string.cd_collapse_hud), tint = colors.onSurface)
         }
     }
 }
@@ -381,7 +406,6 @@ private fun EdgeTab(
     landscape: Boolean,
     connection: BleConnectionState,
     track: MediaTrackInfo,
-    coverTint: Color?,
     notice: PillNotice?,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
@@ -390,13 +414,6 @@ private fun EdgeTab(
     val colors = MaterialTheme.colorScheme
     val description = stringResource(if (landscape) R.string.cd_expand_hud else R.string.cd_rotate_screen)
     val playing = track.isPlaying && track.title.isNotBlank()
-    val backdrop = if (playing && (notice == null || notice is PillNotice.Track)) {
-        val tint by animateColorAsState(coverTint ?: Color.Transparent, tween(400), label = "Pill artwork")
-        Modifier.drawWithCache {
-            val wash = Brush.horizontalGradient(listOf(tint, tint.copy(alpha = 0f)))
-            onDrawBehind { drawRect(wash, alpha = 0.16f) }
-        }
-    } else Modifier
     val label = when (notice) {
         is PillNotice.Volume -> stringResource(R.string.pill_volume, notice.level)
         is PillNotice.Track -> notice.title
@@ -414,16 +431,23 @@ private fun EdgeTab(
             else -> connection.statusText()
         }
     }
+    val tab = Modifier.semantics {
+        contentDescription = description
+        stateDescription = label
+    }
+    val backdrop = if (playing && (notice == null || notice is PillNotice.Track)) {
+        val tint by animateColorAsState(track.coverTint ?: Color.Transparent, tween(400), label = "Pill artwork")
+        Modifier.drawWithCache {
+            val wash = Brush.horizontalGradient(listOf(tint, tint.copy(alpha = 0f)))
+            onDrawBehind { drawRect(wash, alpha = 0.16f) }
+        }
+    } else Modifier
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
         color = colors.background,
-        modifier = Modifier.height(PillPosition.HEIGHT_DP.dp)
+        modifier = tab.height(PillPosition.HEIGHT_DP.dp)
             .draggable(state = rememberDraggableState(onDrag), orientation = Orientation.Vertical, onDragStopped = { onDragEnd() })
-            .semantics {
-                contentDescription = description
-                stateDescription = label
-            }
     ) {
         Row(
             modifier = backdrop.padding(start = 12.dp, end = 8.dp),

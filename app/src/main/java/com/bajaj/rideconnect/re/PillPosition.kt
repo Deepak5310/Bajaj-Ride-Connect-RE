@@ -24,3 +24,27 @@ internal class PillPosition(initialFraction: Float) {
         const val HEIGHT_DP = 48
     }
 }
+
+/** Keep the gap centered on the camera, independent of the display density. */
+internal data class HudEdge(
+    val widthPx: Int, val onRight: Boolean, val musicHeightPx: Int, val controlsHeightPx: Int, val cameraPaddingPx: Int
+) {
+    companion object {
+        const val MIN_TOUCH_DP = 48
+        private const val CAMERA_PX = 140
+        private const val CLEARANCE_PX = 4
+
+        fun fit(widthPx: Int, onRight: Boolean, camera: IntRange, safe: IntRange, density: Float, screenHeight: Int): HudEdge? {
+            if (widthPx < 22 * density || camera.isEmpty() || camera.first < 0 || camera.last >= screenHeight) return null
+            val span = camera.last - camera.first + 1
+            val height = minOf(span, CAMERA_PX)
+            val top = camera.first + (span - height) / 2
+            val musicHeight = top - CLEARANCE_PX
+            val controlsTop = top + height + CLEARANCE_PX
+            // Only the background may extend into the reported cutout on larger displays.
+            val padding = maxOf((9 * density).roundToInt(), camera.last + 1 - controlsTop)
+            if (musicHeight - safe.first - padding < 87 * density || safe.last + 1 - controlsTop - padding < 71 * density) return null
+            return HudEdge(widthPx, onRight, musicHeight, screenHeight - controlsTop, padding)
+        }
+    }
+}

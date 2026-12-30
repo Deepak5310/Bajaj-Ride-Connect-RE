@@ -18,13 +18,19 @@ import android.os.Vibrator
 import android.provider.Settings
 import android.util.Log
 import android.view.Display
+import android.view.DisplayCutout
 import android.view.Gravity
+import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -60,10 +66,24 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     override val savedStateRegistry: SavedStateRegistry
         get() = savedStateRegistryController.savedStateRegistry
 
+    private val displays by lazy { getSystemService(DisplayManager::class.java) }
+    private val hudDisplay get() = displays.getDisplay(Display.DEFAULT_DISPLAY)
+    private var rotation: Int? = null
+    private val rotationListener = object : DisplayManager.DisplayListener {
+
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != Display.DEFAULT_DISPLAY) return
+            // A 180° flip swaps the camera side without a configuration change.
+            if (hudDisplay?.rotation != rotation) scheduleLayout()
+        }
+
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+    }
+
     private val overlayContext by lazy {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
-            createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+            createDisplayContext(hudDisplay).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
         } else this
     }
     private val windowManager by lazy { overlayContext.getSystemService(WindowManager::class.java) }
@@ -73,6 +93,9 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private val rideSettings by lazy { RideSettings(this) }
     private val hudPrefs by lazy { getSharedPreferences("hud", MODE_PRIVATE) }
     private val pill by lazy { PillPosition(hudPrefs.getFloat(PILL_POSITION, 0.5f)) }
+    private var edge by mutableStateOf<HudEdge?>(null)
+    private var separateDockFailed by mutableStateOf(false)
+    private val separateDock get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE && edge?.onRight == true && !separateDockFailed
     private val hud by lazy { HudState(hudPrefs) }
     private var isExpanded = true
     private var timelineRequested = false
@@ -95,7 +118,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
         bleManager = PulsarBleManager(this)
         startInForeground()
-        mediaStateListener = MediaStateListener(this, rideSettings)
+        mediaStateListener = MediaStateListener(this, rideSettings) { hud.notice = PillNotice.Volume(it) }
         isExpanded = !hud.collapsed && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         deviceStateMonitor = DeviceStateMonitor(this, bleManager, mediaStateListener, ::onDisplayChanged)
 
@@ -110,13 +133,11 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
         mediaStateListener.onVolumeSync = { level, changed ->
             bleManager.syncVolume(level)
-            if (changed) {
-                hud.notice = PillNotice.Volume(level)
-                deviceStateMonitor.triggerImmediateUpdate()
-            }
+            if (changed) deviceStateMonitor.triggerImmediateUpdate()
         }
 
         deviceStateMonitor.start()
+        displays.registerDisplayListener(rotationListener, null)
         lifecycleScope.launch {
             bleManager.connectionState.collect { state ->
                 val linked = state.isConnected
@@ -209,31 +230,32 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         return false
     }
 
+    private fun overlayParams() = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) setCanPlayMoveAnimation(false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fitInsetsSides = WindowInsets.Side.LEFT or WindowInsets.Side.RIGHT
+    }
+
+    private fun overlayView(content: @Composable () -> Unit) = ComposeView(overlayContext).apply {
+        setViewTreeLifecycleOwner(this@FloatingHudService)
+        setViewTreeViewModelStoreOwner(this@FloatingHudService)
+        setViewTreeSavedStateRegistryOwner(this@FloatingHudService)
+        setContent { MyPulsarTheme { content() } }
+    }
+
     private fun ensureOverlay(): Boolean {
         if (!Settings.canDrawOverlays(this)) return overlayUnavailable()
         if (composeView != null) return true
         val wm = windowManager ?: return overlayUnavailable()
-
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fitInsetsSides = WindowInsets.Side.LEFT or WindowInsets.Side.RIGHT
-            gravity = Gravity.START or Gravity.TOP
-        }
+        val params = overlayParams()
         applyOverlayDimensions(params)
         layoutParams = params
-
-        val view = ComposeView(overlayContext).apply {
-            setViewTreeLifecycleOwner(this@FloatingHudService)
-            setViewTreeViewModelStoreOwner(this@FloatingHudService)
-            setViewTreeSavedStateRegistryOwner(this@FloatingHudService)
-            setContent { MyPulsarTheme { HudContent() } }
-        }
+        val view = overlayView { HudContent() }
 
         return try {
             wm.addView(view, params)
@@ -253,9 +275,14 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
         CockpitHud(
             connection = bleState,
+            edge = edge,
+            dockHost = { DockHost(it) },
             monitor = bleManager.monitor,
             optionEnabled = rideSettings::get,
-            onRideOptionChange = mediaStateListener::changeRideOption,
+            onRideOptionChange = { option, enabled ->
+                mediaStateListener.changeRideOption(option, enabled)
+                if (option == RideOption.SMART_EDGE) updateOverlayDimensions()
+            },
             hud = hud,
             mediaInfo = mediaInfo,
             positionSeconds = { mediaStateListener.positionSeconds },
@@ -273,10 +300,40 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         )
     }
 
+    // Older Android versions animate the window origin as a right-aligned window grows.
+    // Keep the strip stationary and mount the sliding dock only while it is visible.
+    @Composable
+    private fun DockHost(content: @Composable () -> Unit) {
+        val wm = windowManager
+        if (!separateDock || wm == null) {
+            content()
+            return
+        }
+        val current = rememberUpdatedState(content)
+        val width = dockWidth()
+        DisposableEffect(width) {
+            val params = overlayParams().apply {
+                gravity = overlayGravity()
+                this.width = width
+                height = WindowManager.LayoutParams.MATCH_PARENT
+            }
+            val view = overlayView { current.value() }
+            try {
+                wm.addView(view, params)
+                onDispose { detachOverlay(view) }
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "Falling back to the shared HUD window", e)
+                separateDockFailed = true
+                scheduleLayout()
+                onDispose { view.disposeComposition() }
+            }
+        }
+    }
+
     private fun onExpandedChanged(expanded: Boolean) {
         if (isExpanded != expanded) {
             isExpanded = expanded
-            updateOverlayDimensions()
+            if (!separateDock) updateOverlayDimensions()
         }
         if (expanded && !mediaStateListener.mediaTrackInfo.value.hasPermission) { mediaStateListener.refreshMediaSessions() }
     }
@@ -302,8 +359,13 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     private fun removeOverlay() {
         val view = composeView ?: return
+        view.removeCallbacks(layoutUpdate)
         composeView = null
         layoutParams = null
+        detachOverlay(view)
+    }
+
+    private fun detachOverlay(view: ComposeView) {
         view.disposeComposition()
         try {
             windowManager?.removeView(view)
@@ -312,18 +374,38 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
+    private fun dockWidth(): Int {
+        val metrics = resources.displayMetrics
+        // Keep the three playback targets and their padding visible on narrow screens.
+        return maxOf((maxOf(metrics.widthPixels, metrics.heightPixels) * 0.30f).toInt(), (192 * metrics.density).toInt())
+    }
+
+    private fun overlayGravity(): Int {
+        val right = edge?.onRight ?: return Gravity.TOP or Gravity.START
+        // Cutout bounds use physical screen coordinates, with the origin on the left in every locale.
+        val side = if (right) Gravity.END else Gravity.START
+        return Gravity.getAbsoluteGravity(Gravity.TOP or side, View.LAYOUT_DIRECTION_LTR)
+    }
+
     private fun applyOverlayDimensions(params: WindowManager.LayoutParams) {
         val metrics = resources.displayMetrics
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        if (isLandscape && isExpanded) {
-            val screenWidth = maxOf(metrics.widthPixels, metrics.heightPixels)
-            // Keep the three playback targets and their padding visible on narrow screens.
-            val minimumWidth = (192 * metrics.density).toInt()
-            params.width = (screenWidth * 0.30f).toInt().coerceAtLeast(minimumWidth)
+        val display = hudDisplay
+        rotation = display?.rotation
+        val cutout = if (isLandscape && rideSettings[RideOption.SMART_EDGE]) display?.cutout else null
+        val bounds = cutout?.let { overlayBounds(display) }
+        val tab = bounds?.let { [frame, height] -> cutout.cameraEdge(frame, height, metrics.density) }
+        edge = tab
+        params.gravity = overlayGravity()
+        params.y = 0
+        if (isLandscape && isExpanded && !separateDock) {
+            params.width = dockWidth()
             params.height = WindowManager.LayoutParams.MATCH_PARENT
-            params.y = 0
+        } else if (tab != null) {
+            params.width = maxOf(tab.widthPx, (HudEdge.MIN_TOUCH_DP * metrics.density).roundToInt())
+            params.height = bounds.second
         } else {
-            val frame = pillFrame()
+            val frame = (bounds ?: overlayBounds(display)).first
             params.width = WindowManager.LayoutParams.WRAP_CONTENT
             params.height = (PillPosition.HEIGHT_DP * metrics.density).roundToInt()
             pill.setBounds(frame.top, frame.bottom, params.height, (8 * metrics.density).roundToInt())
@@ -331,7 +413,14 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
-    private fun pillFrame(): Rect {
+    private fun DisplayCutout.cameraEdge(frame: Rect, height: Int, density: Float): HudEdge? {
+        val right = safeInsetRight > 0
+        val camera = if (right) boundingRectRight else boundingRectLeft
+        val width = if (right) safeInsetRight else safeInsetLeft
+        return HudEdge.fit(width, right, camera.top until camera.bottom, frame.top until frame.bottom, density, height)
+    }
+
+    private fun overlayBounds(display: Display?): Pair<Rect, Int> {
         val wm = windowManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && wm != null) {
             val metrics = wm.currentWindowMetrics
@@ -339,7 +428,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             return Rect(metrics.bounds).apply {
                 top += insets.top
                 bottom -= insets.bottom
-            }
+            } to metrics.bounds.height()
         }
         val frame = Rect()
         composeView?.getWindowVisibleDisplayFrame(frame)
@@ -347,11 +436,13 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             val metrics = resources.displayMetrics
             frame.set(0, 0, metrics.widthPixels, metrics.heightPixels)
         }
-        return frame
+        val mode = display?.mode
+        val height = if (mode != null) minOf(mode.physicalWidth, mode.physicalHeight) else frame.bottom
+        return frame to height
     }
 
     private fun movePill(delta: Float) {
-        if (isExpanded) return
+        if (isExpanded || edge != null) return
         val params = layoutParams ?: return
         pill.moveBy(delta)
         if (params.y == pill.y) return
@@ -377,10 +468,19 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
+    private val layoutUpdate = Runnable { updateOverlayDimensions() }
+
+    private fun scheduleLayout() {
+        composeView?.apply {
+            removeCallbacks(layoutUpdate)
+            post(layoutUpdate)
+        }
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         composeView?.dispatchConfigurationChanged(newConfig)
-        composeView?.post { updateOverlayDimensions() }
+        scheduleLayout()
     }
 
     private fun openNotificationListenerSettings() {
@@ -397,6 +497,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     override fun onDestroy() {
+        displays.unregisterDisplayListener(rotationListener)
         lifecycle.currentState = Lifecycle.State.DESTROYED
         viewModelStore.clear()
 

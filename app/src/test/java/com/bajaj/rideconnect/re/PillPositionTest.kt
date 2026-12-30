@@ -1,6 +1,8 @@
 package com.bajaj.rideconnect.re
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PillPositionTest {
@@ -43,5 +45,52 @@ class PillPositionTest {
         assertEquals(25, pill.y)
         pill.setBounds(56, 688, 96, 16)
         assertEquals(450, pill.y)
+    }
+
+    @Test
+    fun backgroundsReachBothScreenEdgesAndLeaveTheCameraGap() {
+        for (onRight in listOf(false, true)) {
+            val edge = checkNotNull(HudEdge.fit(53, onRight, 270 until 450, 48 until 693, 1.7f, 720))
+            assertEquals(onRight, edge.onRight)
+            assertEquals(286, edge.musicHeightPx)
+            assertEquals(286, edge.controlsHeightPx)
+        }
+    }
+
+    @Test
+    fun smallerCutoutKeepsItsCenterAndFourPixelsOfClearance() {
+        val edge = checkNotNull(HudEdge.fit(50, false, 280 until 359, 0 until 720, 2f, 720))
+        assertEquals(276, edge.musicHeightPx)
+        assertEquals(363, 720 - edge.controlsHeightPx)
+    }
+
+    @Test
+    fun wideCameraAllowsTheGradientButKeepsTextAndIconsOutside() {
+        val edge = checkNotNull(HudEdge.fit(85, false, 372 until 709, 64 until 1020, 3f, 1080))
+        val controlsTop = 1080 - edge.controlsHeightPx
+        assertEquals(148, controlsTop - edge.musicHeightPx)
+        assertTrue(edge.musicHeightPx - edge.cameraPaddingPx <= 372)
+        assertTrue(controlsTop + edge.cameraPaddingPx >= 709)
+    }
+
+    @Test
+    fun systemBarsCanLeaveExactlyEnoughSpaceOnEitherSide() {
+        fun fit(safe: IntRange) = HudEdge.fit(22, true, 120 until 200, safe, 1f, 320)
+        val edge = checkNotNull(fit(20 until 284))
+        assertEquals(116, edge.musicHeightPx)
+        assertEquals(116, edge.controlsHeightPx)
+        assertNull(fit(21 until 284))
+        assertNull(fit(20 until 283))
+    }
+
+    @Test
+    fun fallsBackToPillWhenEitherSectionCannotFit() {
+        val screen = 20 until 300
+        assertNull(HudEdge.fit(21, false, 140 until 180, screen, 1f, 320))
+        assertNull(HudEdge.fit(30, true, IntRange.EMPTY, screen, 1f, 320))
+        assertNull(HudEdge.fit(30, false, 35 until 100, screen, 1f, 320))
+        assertNull(HudEdge.fit(30, true, 200 until 280, screen, 1f, 320))
+        assertNull(HudEdge.fit(30, false, 60 until 305, screen, 1f, 320))
+        assertNull(HudEdge.fit(30, false, 300 until 370, screen, 1f, 320))
     }
 }

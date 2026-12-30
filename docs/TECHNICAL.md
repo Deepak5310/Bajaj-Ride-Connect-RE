@@ -51,8 +51,12 @@ Keep the signing key backed up and use the same key for future updates.
 
 - Google Maps handles navigation. If unavailable, the app tries a map intent.
   The landscape dock targets 30% of the available width with a 192 dp minimum.
-  Portrait shows the capsule. Its relative position, the pin and collapsed state
-  survive restarts.
+  The draggable capsule is the default. Enable **Smart Edge** in Ride settings
+  to use a compatible landscape cutout. The upper strip shows playback progress
+  and the lower strip shows the track title and Bluetooth status. Volume changes
+  replace the title for 1.5 seconds. Both tap targets extend to at least 48 dp.
+  Portrait and displays without enough space use the draggable capsule.
+  Its relative position, the pin and collapsed state survive restarts.
 - The 12-second collapse timer stops during touch, seeking, bike selection, settings and diagnostics.
   **Keep HUD open** in Ride settings disables the timer. The capsule briefly
   shows track changes, link status and volume.
@@ -275,7 +279,7 @@ while Gradle builds the APKs. Tests wait for Android and its package manager.
 CI signs a copy of the optimized release APK with a temporary test key and
 deletes the key after signing. It installs both APKs side by side and tests each HUD separately.
 The test waits for the landscape HUD to
-collapse, taps the visible capsule and times the next collapse. It allows
+collapse, taps the default capsule and times the next collapse. It allows
 11.5–15 seconds for the 12-second timer, including input and polling delays.
 Real BLE timing still needs a physical cluster.
 
@@ -320,6 +324,10 @@ original scale after testing.
    the player handles one command. Some players restart the current track.
    Revoke notification access and check that the HUD clears the track.
    Grant it again and verify that the current track returns.
+4. Start with **Smart Edge** off and note the capsule position. Turn it on,
+   collapse the dock and check both landscape rotations on a compatible display.
+   Reopen the app to verify the choice persists. Portrait should still show the
+   capsule. Turn Smart Edge off and check that the capsule returns to its saved position.
 
 ### BLE bench test
 

@@ -23,43 +23,52 @@ def wait_for(description, sample, timeout=25):
     raise TimeoutError(f"Timed out waiting for {description}")
 
 
-def center_of(app, shape):
+def hud_target(app, *, expanded):
     windows = adb("shell", "dumpsys", "window", "windows")
+    tab = None
     for window in windows.split("Window #"):
         if app + "}" not in window.partition("\n")[0] or "isVisible=true" not in window:
             continue
         bounds = FRAME.search(window)
-        if bounds:
-            left, top, right, bottom = map(int, bounds.groups())
-            width, height = right - left, bottom - top
-            if min(width, height) > 0 and (height > width) == (shape == "dock"):
-                return (left + right) // 2, (top + bottom) // 2
-    return None
+        if not bounds:
+            continue
+        left, top, right, bottom = map(int, bounds.groups())
+        width, height = right - left, bottom - top
+        if min(width, height) <= 0:
+            continue
+        x = (left + right) // 2
+        # The expanded dock can cover a separate, still-visible strip window.
+        if "xfill)" in window:
+            return (x, (top + bottom) // 2) if expanded else None
+        # Tap the upper strip, clear of the camera gap in the middle.
+        y = min(width, height // 4) if height > width else height // 2
+        tab = x, top + y
+    return None if expanded else tab
 
 
 def check_hud(app):
     adb("shell", "appops", "set", app, "SYSTEM_ALERT_WINDOW", "allow")
     adb("shell", "am", "start", "-W", "-n", f"{app}/{NAMESPACE}.MainActivity")
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
-    wait_for("startup", lambda: center_of(app, "dock"))
+    wait_for("startup", lambda: hud_target(app, expanded=True))
     pid = adb("shell", "pidof", app)
 
-    # Only tap after two consecutive samples agree on the visible capsule's center.
+    # Wait for the capsule or edge section to settle before tapping.
     previous = None
 
-    def stable_capsule():
+    def stable_tab():
         nonlocal previous
-        current = center_of(app, "capsule")
+        current = hud_target(app, expanded=False)
         stable = current == previous
         previous = current
         return current if stable else None
 
-    x, y = wait_for("auto-collapse", stable_capsule)
+    x, y = wait_for("auto-collapse", stable_tab)
     # Time the second collapse to exclude cold start and first composition.
     started = time.monotonic()
     adb("shell", "input", "tap", str(x), str(y))
-    wait_for("tap to reopen the dock", lambda: center_of(app, "dock"), timeout=5)
-    wait_for("second collapse", lambda: center_of(app, "capsule"), timeout=16)
+    wait_for("tap to reopen the dock", lambda: hud_target(app, expanded=True), timeout=5)
+    wait_for("second collapse", lambda: hud_target(app, expanded=False), timeout=16)
     elapsed = time.monotonic() - started
     if not 11.5 <= elapsed <= 15:
         raise AssertionError(f"Expected a 12s collapse, observed {elapsed:.2f}s")

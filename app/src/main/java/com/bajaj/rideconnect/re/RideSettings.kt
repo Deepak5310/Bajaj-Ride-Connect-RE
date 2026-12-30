@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.core.content.edit
 
 internal enum class RideOption(val label: Int, val hint: Int, val default: Boolean) {
+    SMART_EDGE(R.string.ride_smart_edge, R.string.ride_smart_edge_hint, false),
     RESUME(R.string.ride_resume, R.string.ride_resume_hint, false),
     VIBRATION(R.string.ride_vibration, R.string.ride_vibration_hint, true)
 }

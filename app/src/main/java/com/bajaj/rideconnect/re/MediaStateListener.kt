@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 private val PlaybackState?.supportsSeeking: Boolean
     get() = this != null && actions and PlaybackState.ACTION_SEEK_TO != 0L
 
-class MediaStateListener internal constructor(context: Context, private val settings: RideSettings) {
+class MediaStateListener internal constructor(context: Context, private val settings: RideSettings, private val showVolume: (Int) -> Unit) {
 
     private val context: Context = context.applicationContext
     private val audioManager = this.context.getSystemService(AudioManager::class.java)
@@ -53,7 +53,8 @@ class MediaStateListener internal constructor(context: Context, private val sett
     private var cluster: ClusterMedia? = null
 
     var onVolumeSync: ((level: Int, changed: Boolean) -> Unit)? = null
-    private val volume = VolumeSync(getCurrentVolumeTenths())
+    private var phoneStep: Int? = null
+    private val volume = VolumeSync(readVolume() ?: 5)
     private val volumeRecheck = Runnable { onSystemVolumeChanged() }
     private val skips = TrackSkips(::skipNext, ::skipPrevious) { seekTo(0L) }
 
@@ -391,7 +392,10 @@ class MediaStateListener internal constructor(context: Context, private val sett
         if (ev.volumeChanged) {
             val changed = volume.fromCluster(ev.volumeLevel, SystemClock.uptimeMillis(), ::setVolumeFromCluster)
             onVolumeSync?.invoke(volume.level, changed)
-            if (changed) onSystemVolumeChanged()
+            if (changed) {
+                showVolume(volume.level)
+                onSystemVolumeChanged()
+            }
         }
 
         when {
@@ -412,6 +416,7 @@ class MediaStateListener internal constructor(context: Context, private val sett
         return try {
             val target = audio.volumeScale().step(level, volume.level)
             audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, AudioManager.FLAG_SHOW_UI)
+            phoneStep = target
             true
         } catch (e: RuntimeException) {
             Log.w(TAG, "Could not change volume: ${e.message}")
@@ -419,12 +424,13 @@ class MediaStateListener internal constructor(context: Context, private val sett
         }
     }
 
-    private fun getCurrentVolumeTenths(): Int {
-        val audio = audioManager ?: return 5
+    private fun readVolume(): Int? {
+        val audio = audioManager ?: return null
         return try {
-            audio.volumeScale().tenths(audio.getStreamVolume(AudioManager.STREAM_MUSIC))
+            val step = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+            audio.volumeScale().tenths(step).also { phoneStep = step }
         } catch (_: Exception) {
-            5
+            null
         }
     }
 
@@ -433,9 +439,14 @@ class MediaStateListener internal constructor(context: Context, private val sett
         val delay = volume.remainingDelay(SystemClock.uptimeMillis())
         if (delay > 0L) {
             handler.postDelayed(volumeRecheck, delay)
-        } else if (volume.fromSystem(getCurrentVolumeTenths())) {
-            onVolumeSync?.invoke(volume.level, true)
+            return
         }
+        val previous = phoneStep
+        val level = readVolume() ?: return
+        val changed = volume.fromSystem(level)
+        // Adjacent phone steps can share one cluster level. Only the HUD needs that update.
+        if (changed || previous != phoneStep) showVolume(level)
+        if (changed) onVolumeSync?.invoke(level, true)
     }
 
     fun destroy() {

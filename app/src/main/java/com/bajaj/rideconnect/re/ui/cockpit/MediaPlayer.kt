@@ -88,7 +88,6 @@ internal fun Bitmap.coverTint(): Color? {
 @Composable
 internal fun MediaPlayer(
     track: MediaTrackInfo,
-    coverTint: Color?,
     positionSeconds: () -> Int,
     onPlayPause: () -> Unit,
     onPrevious: () -> Unit,
@@ -97,6 +96,7 @@ internal fun MediaPlayer(
     onRequestAccess: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val coverTint = track.coverTint
     val wash = remember(coverTint, colors) {
         val tint = coverTint?.copy(alpha = 0.22f)?.compositeOver(colors.surface)
         Brush.linearGradient(listOf(tint ?: colors.primaryContainer, colors.surface))

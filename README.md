@@ -13,8 +13,10 @@ the handlebars and see track information on a compatible Bluetooth instrument cl
    On Android 10 and 11, only scanning needs Location access. The last connected
    bike reconnects automatically. Tap its name to switch, add or forget a bike.
 
-Tap the capsule to expand it or drag it up and down. The dock collapses after
-12 seconds of inactivity. To disable the timer, turn on **Ride settings → Keep HUD open**.
+The dock collapses into a movable capsule after 12 seconds of inactivity.
+Drag it up or down, or tap it in landscape to reopen the dock.
+In **Ride settings**, turn on **Smart Edge** to use two strips beside the camera
+on supported landscape displays. **Keep HUD open** disables the timer.
 
 ## Handlebar controls
 

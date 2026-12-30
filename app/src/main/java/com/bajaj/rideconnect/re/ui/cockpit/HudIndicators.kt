@@ -37,14 +37,14 @@ private fun IndicatorCanvas(modifier: Modifier, periodMillis: Int, draw: DrawSco
 }
 
 @Composable
-internal fun PlaybackBars() {
-    val color = MaterialTheme.colorScheme.primary
-    IndicatorCanvas(Modifier.size(13.dp, 11.dp), periodMillis = 1_040) { phase ->
+internal fun PlaybackBars(color: Color = MaterialTheme.colorScheme.primary, large: Boolean = false) {
+    val bars = if (large) Modifier.size(19.dp, 17.dp) else Modifier.size(13.dp, 11.dp)
+    IndicatorCanvas(bars, periodMillis = 1_040) { phase ->
         val beat = FastOutSlowInEasing.transform(1f - abs(2f * phase - 1f))
         fun bar(index: Int, height: Float) {
             val x = (index + 0.5f) * size.width / 4f
             val half = height * size.height * 0.4f
-            drawLine(color, Offset(x, center.y - half), Offset(x, center.y + half), 1.8.dp.toPx(), StrokeCap.Round)
+            drawLine(color, Offset(x, center.y - half), Offset(x, center.y + half), size.width * 0.14f, StrokeCap.Round)
         }
         bar(0, 0.25f + 0.48f * beat)
         bar(1, 1f - 0.65f * beat)
