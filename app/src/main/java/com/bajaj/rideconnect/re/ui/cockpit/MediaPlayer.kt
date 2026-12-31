@@ -242,7 +242,7 @@ private fun TransportControls(track: MediaTrackInfo, onPlayPause: () -> Unit, on
                     rebound?.cancel()
                     scale.animateTo(0.9f, tween(90))
                 }
-                is PressInteraction.Release, is PressInteraction.Cancel -> rebound = launch { scale.animateTo(1f, tween(130)) }
+                is PressInteraction.Release, is PressInteraction.Cancel -> rebound = this@LaunchedEffect.launch { scale.animateTo(1f, tween(130)) }
             }
         }
     }
