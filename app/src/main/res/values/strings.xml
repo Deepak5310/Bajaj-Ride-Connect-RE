@@ -92,11 +92,11 @@
     <string name="hud_pinned">Auto-collapse off</string>
     <string name="hud_auto">Collapses after %1$ds</string>
     <string name="ride_smart_edge">Smart Edge</string>
-    <string name="ride_smart_edge_hint">Use the camera edge in landscape</string>
+    <string name="ride_smart_edge_hint">Landscape camera edge</string>
     <string name="ride_resume">Auto-resume</string>
-    <string name="ride_resume_hint">On bike reconnect</string>
+    <string name="ride_resume_hint">When bike reconnects</string>
     <string name="ride_vibration">Link vibration</string>
-    <string name="ride_vibration_hint">1 on link, 2 on loss</string>
+    <string name="ride_vibration_hint">Connect &amp; disconnect</string>
     <string name="controls_title">Handlebar diagnostics</string>
     <string name="show_media">Back to music</string>
     <string name="monitor_only">Monitor only</string>

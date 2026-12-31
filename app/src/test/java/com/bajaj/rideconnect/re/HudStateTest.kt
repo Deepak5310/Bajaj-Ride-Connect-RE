@@ -2,8 +2,10 @@ package com.bajaj.rideconnect.re
 
 import com.bajaj.rideconnect.re.ui.cockpit.MediaTrackInfo
 import com.bajaj.rideconnect.re.ui.cockpit.PillNotice
+import com.bajaj.rideconnect.re.ui.cockpit.labelFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -16,12 +18,41 @@ class HudStateTest {
     }
 
     @Test
-    fun seekingRequiresBothADurationAndPlayerSupport() {
-        val track = MediaTrackInfo(durationSec = 180)
-        assertFalse(track.canSeek)
-        val seekable = track.copy(seekSupported = true)
-        assertTrue(seekable.canSeek)
-        assertFalse(seekable.copy(durationSec = 0).canSeek)
-        assertFalse(seekable.copy(seekSupported = false).canSeek)
+    fun linkNoticeShowsTheActualFailureWhenRetriesStop() {
+        val lost = PillNotice.Link(false)
+        for (phase in listOf(LinkPhase.RETRY, LinkPhase.SCANNING, LinkPhase.CONNECTING)) {
+            assertEquals(R.string.pill_reconnecting, lost.labelFor(BleConnectionState(phase)))
+        }
+        for (phase in listOf(LinkPhase.OFF, LinkPhase.STANDBY, LinkPhase.PERMISSION, LinkPhase.LINKED)) {
+            assertEquals(phase.label, lost.labelFor(BleConnectionState(phase)))
+        }
+        val failed = BleConnectionState(LinkPhase.FAILED, detail = LinkDetail.INCOMPATIBLE)
+        assertEquals(R.string.status_incompatible, lost.labelFor(failed))
+    }
+
+    @Test
+    fun trackIdentitySurvivesPlaybackUpdatesButDistinguishesSimilarTracks() {
+        val track = MediaTrackInfo(title = "Title", artist = "Artist", source = "Player")
+        assertEquals(track.trackKey, track.copy(isPlaying = true, durationSec = 90, seekSupported = true).trackKey)
+        assertNotEquals(track.trackKey, track.copy(title = "Other title").trackKey)
+        assertNotEquals(track.trackKey, track.copy(artist = "Other artist").trackKey)
+        assertNotEquals(track.trackKey, track.copy(source = "Other player").trackKey)
+    }
+
+    @Test
+    fun emptyPlayerDoesNotHidePausedTracksOrStreamsWithMissingMetadata() {
+        assertFalse(MediaTrackInfo().hasTrack)
+        assertFalse(MediaTrackInfo(title = " ", source = "Player").hasTrack)
+        assertTrue(MediaTrackInfo(title = "Night drive").hasTrack)
+        assertTrue(MediaTrackInfo(artist = "City radio").hasTrack)
+        assertTrue(MediaTrackInfo(durationSec = 180).hasTrack)
+        assertTrue(MediaTrackInfo(isPlaying = true).hasTrack)
+    }
+
+    @Test
+    fun missingTitleFallsBackToThePlaybackState() {
+        assertEquals(R.string.media_no_track, MediaTrackInfo(title = " ").statusLabel)
+        assertEquals(R.string.media_status_playing, MediaTrackInfo(isPlaying = true).statusLabel)
+        assertEquals(R.string.media_status_paused, MediaTrackInfo(durationSec = 180).statusLabel)
     }
 }

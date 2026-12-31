@@ -4,9 +4,14 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -15,6 +20,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
@@ -82,7 +90,6 @@ import com.bajaj.rideconnect.re.ui.theme.MyPulsarTheme
 import com.bajaj.rideconnect.re.ui.theme.spaciousHud
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.ArrowLeft
-import compose.icons.feathericons.Bluetooth
 import compose.icons.feathericons.ChevronLeft
 import compose.icons.feathericons.ChevronRight
 import compose.icons.feathericons.Music
@@ -107,8 +114,16 @@ data class MediaTrackInfo(
     val albumArt: Bitmap? = null,
     val hasPermission: Boolean = true
 ) {
+    // Playback flags and reissued bitmaps can change without a track change.
+    internal val trackKey = Triple(source, title, artist)
+    internal val hasPlayingTitle get() = isPlaying && title.isNotBlank()
+    val hasTrack = isPlaying || durationSec > 0 || title.isNotBlank() || artist.isNotBlank() || albumArt != null
+    val statusLabel: Int get() = when {
+        isPlaying -> R.string.media_status_playing
+        hasTrack -> R.string.media_status_paused
+        else -> R.string.media_no_track
+    }
     val canSeek: Boolean get() = seekSupported && durationSec > 0
-    val coverTint: Color? by lazy(LazyThreadSafetyMode.NONE) { albumArt?.coverTint() }
 }
 
 private enum class DockPage { MUSIC, SETTINGS, DIAGNOSTICS, BIKES }
@@ -140,6 +155,7 @@ internal fun CockpitHud(
     val context = LocalContext.current
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val rotateToastText = stringResource(R.string.toast_rotate_landscape)
+    val coverTint = remember(mediaInfo.albumArt) { mediaInfo.albumArt?.coverTint() }
     val showDock = isLandscape && !hud.collapsed
     val slide = remember { Animatable(if (showDock) 1f else 0f) }
     var dockWindow by remember { mutableStateOf(showDock) }
@@ -155,12 +171,12 @@ internal fun CockpitHud(
     }
 
     if (!showDock && edge == null) {
-        var previousTrack by remember { mutableStateOf<Pair<String, String>?>(null) }
-        LaunchedEffect(mediaInfo.title, mediaInfo.artist, mediaInfo.isPlaying) {
-            if (mediaInfo.isPlaying && mediaInfo.title.isNotBlank()) {
-                val current = mediaInfo.title to mediaInfo.artist
-                if (previousTrack != null && previousTrack != current) hud.notice = PillNotice.Track(current.first)
-                previousTrack = current
+        val current = mediaInfo.trackKey.takeIf { mediaInfo.hasPlayingTitle }
+        var previous by remember { mutableStateOf(current) }
+        LaunchedEffect(current) {
+            if (current != null) {
+                if (previous != null && previous != current) hud.notice = PillNotice.Track(mediaInfo.title)
+                previous = current
             }
         }
     }
@@ -176,7 +192,9 @@ internal fun CockpitHud(
             onExpandedChanged(false)
         }
     }
-    val timelineVisible = if (showDock) page == DockPage.MUSIC else isLandscape && edge != null && mediaInfo.durationSec > 0
+    val timelineVisible = if (showDock) {
+        page == DockPage.MUSIC && mediaInfo.hasPermission && mediaInfo.hasTrack
+    } else isLandscape && edge != null && mediaInfo.durationSec > 0
     if (timelineVisible) DisposableEffect(onTimelineVisible) {
         onTimelineVisible(true)
         onDispose { onTimelineVisible(false) }
@@ -188,10 +206,11 @@ internal fun CockpitHud(
     Box(modifier, contentAlignment = if (atEnd) Alignment.CenterEnd else Alignment.CenterStart) {
         if (isLandscape && edge != null) {
             if (!showDock || !fullyOpen) {
-                SmartEdge(edge, mediaInfo, positionSeconds, connection, (notice as? PillNotice.Volume)?.level) { hud.collapse(false) }
+                SmartEdge(edge, mediaInfo, coverTint, positionSeconds, connection, (notice as? PillNotice.Volume)?.level) { hud.collapse(false) }
             }
         } else if (!dockWindow) {
-            EdgeTab(isLandscape, connection, mediaInfo, notice, onPillDrag, onPillDragEnd) {
+            val visibleNotice = notice.takeUnless { it is PillNotice.Track && it.title != mediaInfo.title }
+            EdgeTab(isLandscape, connection, mediaInfo, coverTint, visibleNotice, onPillDrag, onPillDragEnd) {
                 if (isLandscape) hud.collapse(false)
                 else Toast.makeText(context, rotateToastText, Toast.LENGTH_SHORT).show()
             }
@@ -246,7 +265,7 @@ internal fun CockpitHud(
                             hud, optionEnabled, onRideOptionChange,
                             onDiagnostics = monitor?.let { { page = DockPage.DIAGNOSTICS } }
                         )
-                        else -> MediaPlayer(mediaInfo, positionSeconds, onPlayPauseToggle, onSkipPrevious, onSkipNext, onSeek, onRequestNotificationPermission)
+                        else -> MediaPlayer(mediaInfo, coverTint, positionSeconds, onPlayPauseToggle, onSkipPrevious, onSkipNext, onSeek, onRequestNotificationPermission)
                     }
                 }
                 if (page != DockPage.BIKES) BikeControls(connection, { page = DockPage.BIKES }, onExitApp)
@@ -347,10 +366,14 @@ private fun BikeControls(connection: BleConnectionState, onBikeClick: () -> Unit
     }
 
     val controls = Modifier.fillMaxWidth().heightIn(min = 62.dp).navigationBarsPadding().height(56.dp)
-    Row(controls, verticalAlignment = Alignment.CenterVertically) {
-        if (confirm) {
+    AnimatedContent(
+        targetState = confirm, modifier = controls.wrapContentHeight(), contentAlignment = Alignment.Center,
+        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(100)) using null },
+        label = "Exit confirmation"
+    ) { confirming ->
+        if (confirming) {
             Surface(
-                onClick = onExitApp,
+                onClick = onExitApp, enabled = confirm,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(16.dp),
                 color = colors.errorContainer,
@@ -361,20 +384,20 @@ private fun BikeControls(connection: BleConnectionState, onBikeClick: () -> Unit
                     Text(stringResource(R.string.action_confirm_exit), style = MaterialTheme.typography.labelLarge)
                 }
             }
-        } else {
-            val accent = if (connection.isConnected) colors.secondary else colors.primary
+        } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val accent = connection.phase.indicatorColor()
             val retrying = connection.phase == LinkPhase.RETRY
             val feedback = retrying || connection.phase == LinkPhase.FAILED
             Row(
                 Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(16.dp))
-                    .clickable(onClick = onBikeClick).padding(horizontal = 4.dp),
+                    .clickable(enabled = !confirm, onClick = onBikeClick).padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(if (feedback) 6.dp else 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.size(if (feedback) 28.dp else 34.dp).background(accent.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(FeatherIcons.Bluetooth, null, Modifier.size(if (spacious) 22.dp else 18.dp), tint = accent)
-                    if (connection.busy) ConnectionSpinner(accent)
-                }
+                BluetoothIndicator(
+                    connection, Modifier.size(if (feedback) 28.dp else 34.dp).background(accent.copy(alpha = 0.12f), CircleShape),
+                    if (spacious) 22.dp else 18.dp
+                )
                 Column(Modifier.weight(1f)) {
                     Text(
                         connection.title(), style = if (retrying) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleSmall,
@@ -383,29 +406,29 @@ private fun BikeControls(connection: BleConnectionState, onBikeClick: () -> Unit
                     Text(
                         connection.statusText(),
                         style = MaterialTheme.typography.bodySmall,
-                        color = when {
-                            connection.phase == LinkPhase.FAILED -> colors.error
-                            connection.isConnected || connection.busy || retrying -> accent
-                            else -> colors.onSurfaceVariant
-                        },
+                        color = accent,
                         maxLines = 1,
                         modifier = Modifier.basicMarquee()
                     )
                 }
                 if (!feedback) Icon(FeatherIcons.ChevronRight, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
             }
-            IconButton(onClick = { confirm = true }, modifier = Modifier.size(48.dp)) {
+            IconButton(onClick = { confirm = true }, enabled = !confirm, modifier = Modifier.size(48.dp)) {
                 Icon(FeatherIcons.Power, stringResource(R.string.action_exit), Modifier.size(if (spacious) 24.dp else 20.dp), colors.onSurfaceVariant)
             }
         }
     }
 }
 
+internal fun PillNotice.Link.labelFor(connection: BleConnectionState): Int =
+    if (!connected && (connection.busy || connection.phase == LinkPhase.RETRY)) R.string.pill_reconnecting else connection.label
+
 @Composable
 private fun EdgeTab(
     landscape: Boolean,
     connection: BleConnectionState,
     track: MediaTrackInfo,
+    coverTint: Color?,
     notice: PillNotice?,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
@@ -413,63 +436,73 @@ private fun EdgeTab(
 ) {
     val colors = MaterialTheme.colorScheme
     val description = stringResource(if (landscape) R.string.cd_expand_hud else R.string.cd_rotate_screen)
-    val playing = track.isPlaying && track.title.isNotBlank()
+    val playing = track.hasPlayingTitle
     val label = when (notice) {
         is PillNotice.Volume -> stringResource(R.string.pill_volume, notice.level)
         is PillNotice.Track -> notice.title
-        is PillNotice.Link -> stringResource(
-            when {
-                notice.connected -> R.string.status_linked
-                connection.phase == LinkPhase.OFF -> R.string.status_off
-                connection.phase == LinkPhase.STANDBY -> R.string.status_standby
-                else -> R.string.pill_reconnecting
-            }
-        )
+        is PillNotice.Link -> stringResource(notice.labelFor(connection))
         null -> when {
             playing -> track.title
             connection.isConnected -> connection.title()
             else -> connection.statusText()
         }
     }
-    val tab = Modifier.semantics {
-        contentDescription = description
-        stateDescription = label
-    }
-    val backdrop = if (playing && (notice == null || notice is PillNotice.Track)) {
-        val tint by animateColorAsState(track.coverTint ?: Color.Transparent, tween(400), label = "Pill artwork")
-        Modifier.drawWithCache {
-            val wash = Brush.horizontalGradient(listOf(tint, tint.copy(alpha = 0f)))
-            onDrawBehind { drawRect(wash, alpha = 0.16f) }
-        }
-    } else Modifier
+    val drag = remember { MutableInteractionSource() }
+    val dragging by drag.collectIsDraggedAsState()
+    val background by animateColorAsState(if (dragging) colors.surfaceVariant else colors.background, tween(120), label = "Capsule drag")
+    val tint by animateColorAsState(
+        if (playing && (notice == null || notice is PillNotice.Track)) coverTint ?: Color.Transparent else Color.Transparent,
+        tween(400), label = "Pill artwork"
+    )
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
-        color = colors.background,
-        modifier = tab.height(PillPosition.HEIGHT_DP.dp)
-            .draggable(state = rememberDraggableState(onDrag), orientation = Orientation.Vertical, onDragStopped = { onDragEnd() })
+        color = background,
+        modifier = Modifier.height(PillPosition.HEIGHT_DP.dp)
+            .semantics {
+                contentDescription = description
+                stateDescription = label
+            }
+            .draggable(rememberDraggableState(onDrag), Orientation.Vertical, interactionSource = drag, onDragStopped = { onDragEnd() })
     ) {
         Row(
-            modifier = backdrop.padding(start = 12.dp, end = 8.dp),
+            modifier = Modifier.drawWithCache {
+                val color = tint
+                if (color.alpha == 0f) return@drawWithCache onDrawBehind {}
+                val wash = Brush.horizontalGradient(listOf(color, color.copy(alpha = 0f)))
+                onDrawBehind { drawRect(wash, alpha = 0.16f) }
+            }.padding(start = 12.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            val accent = when (notice) {
-                is PillNotice.Link -> if (notice.connected) colors.secondary else colors.error
-                null -> if (connection.isConnected) colors.secondary else colors.primary
-                else -> colors.primary
-            }
-            if (notice == null && playing) {
-                PlaybackBars()
-            } else {
-                val icon = when (notice) {
-                    is PillNotice.Volume -> if (notice.level == 0) FeatherIcons.VolumeX else FeatherIcons.Volume2
-                    is PillNotice.Track -> FeatherIcons.Music
-                    else -> FeatherIcons.Bluetooth
-                }
-                Icon(icon, null, Modifier.size(17.dp), tint = accent)
-            }
-            if (notice is PillNotice.Volume) {
+            AnimatedContent(
+                targetState = TabContent(label, notice, connection, music = playing && notice == null),
+                modifier = Modifier.animateContentSize(tween(180), Alignment.CenterStart),
+                contentKey = { it.key },
+                transitionSpec = { fadeIn(tween(110, 20)) togetherWith fadeOut(tween(80)) using null },
+                contentAlignment = Alignment.CenterStart, label = "Capsule content"
+            ) { content -> TabDetails(content, landscape) }
+            Icon(FeatherIcons.ChevronRight, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+        }
+    }
+}
+
+private data class TabContent(val label: String, val notice: PillNotice?, val connection: BleConnectionState, val music: Boolean) {
+    // The temporary track notice and the playing state show the same title.
+    val key: Any get() = if (music || notice is PillNotice.Track) label else notice?.javaClass ?: connection.phase
+}
+
+@Composable
+private fun TabDetails(content: TabContent, landscape: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val notice = content.notice
+    val connection = content.connection
+    val accent = if (notice is PillNotice.Link) connection.phase.indicatorColor() else colors.primary
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        when {
+            content.music -> PlaybackBars()
+            notice is PillNotice.Volume -> {
+                Icon(if (notice.level == 0) FeatherIcons.VolumeX else FeatherIcons.Volume2, null, Modifier.size(17.dp), tint = accent)
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     repeat(10) { index ->
                         val color = if (index < notice.level) accent else colors.outline
@@ -477,17 +510,16 @@ private fun EdgeTab(
                     }
                 }
             }
-            Text(
-                if (notice is PillNotice.Volume) notice.level.toString() else label,
-                color = if (notice == null) colors.onSurface else accent,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                modifier = Modifier.widthIn(max = if (landscape) 96.dp else 76.dp).basicMarquee()
-            )
-            if (notice == null && playing && (connection.isConnected || connection.busy)) {
-                Box(Modifier.size(6.dp).background(accent, CircleShape))
-            }
-            Icon(FeatherIcons.ChevronRight, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+            notice is PillNotice.Track -> Icon(FeatherIcons.Music, null, Modifier.size(17.dp), tint = accent)
+            else -> BluetoothIndicator(connection, Modifier.size(if (connection.busy) 20.dp else 17.dp), 17.dp)
+        }
+        Text(
+            if (notice is PillNotice.Volume) notice.level.toString() else content.label,
+            color = if (notice == null) colors.onSurface else accent, style = MaterialTheme.typography.labelMedium,
+            maxLines = 1, modifier = Modifier.widthIn(max = if (landscape) 96.dp else 76.dp).basicMarquee()
+        )
+        if (content.music && (connection.isConnected || connection.busy)) {
+            Box(Modifier.size(6.dp).background(connection.phase.indicatorColor(), CircleShape))
         }
     }
 }

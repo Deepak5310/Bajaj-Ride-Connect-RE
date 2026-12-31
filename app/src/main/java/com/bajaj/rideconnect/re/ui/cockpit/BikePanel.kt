@@ -105,7 +105,12 @@ internal fun BikePanel(manager: PulsarBleManager, connection: BleConnectionState
             if (message != null) item {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (searching) Box(Modifier.size(18.dp)) { ConnectionSpinner(colors.primary) }
-                    Text(stringResource(message), style = type.labelLarge, color = colors.primary)
+                    val accent = when {
+                        access != null -> colors.onSurfaceVariant
+                        bikes.discovery == Discovery.FAILED -> colors.error
+                        else -> colors.primary
+                    }
+                    Text(stringResource(message), style = type.labelLarge, color = accent)
                 }
             }
             if (pending != null) item { BikeRow(pending, connection, false, manager::selectBike) }
@@ -170,8 +175,7 @@ private fun BikeRow(
         else -> R.string.bike_connect
     }
     val accent = when {
-        failed -> colors.error
-        linked -> colors.secondary
+        active -> connection.phase.indicatorColor()
         enabled -> colors.primary
         else -> colors.onSurfaceVariant
     }
@@ -186,7 +190,7 @@ private fun BikeRow(
                 Modifier.basicMarquee(), style = type.bodySmall, color = accent, maxLines = 1)
             if (failed || (active && connection.phase == LinkPhase.RETRY)) {
                 val action = if (failed) stringResource(R.string.bike_retry) else connection.statusText()
-                Text(action, style = type.labelMedium, color = colors.primary)
+                Text(action, style = type.labelMedium, color = if (failed) colors.primary else accent)
             }
         }
         if (forget != null) IconButton(onClick = forget, modifier = Modifier.size(48.dp)) {
