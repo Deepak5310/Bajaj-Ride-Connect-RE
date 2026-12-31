@@ -6,7 +6,7 @@
 
 The app uses Kotlin, Jetpack Compose and Material 3. The minimum SDK is 29
 (Android 10). See [app/build.gradle.kts](../app/build.gradle.kts) for the SDK
-versions and [Android CI](../.github/workflows/build.yml) for the build environment.
+versions and [Android Release](../.github/workflows/build.yml) for the build environment.
 
 ```sh
 ./gradlew :app:assembleDebug
@@ -25,17 +25,16 @@ location access enables scanning. The floating dock needs **Display over other a
 Notification access lets the app follow active media sessions. On Android 13 and
 later the app also requests permission to show the foreground service notification.
 
-### Manual release APK
+### Signed release APK
 
-Open **Actions → Android Release → Run workflow**, select `main` and
-start the run. Download the APK from **Artifacts** on the run summary.
-The [release workflow](../.github/workflows/release.yml) runs both JVM suites,
-release lint and the optimized APK checks. It skips the debug APK and emulator.
-The run summary includes the downloadable APK's SHA-256 checksum.
+Each push to `main` starts [Android Release](../.github/workflows/build.yml).
+Gradle builds the release APK with R8 and resource shrinking. The workflow checks
+the R8 mapping and rejects debuggable APKs before signing. It verifies the
+signature, alignment and ZIP integrity before uploading `app-release.apk`.
+Download it from **Actions → Android Release → Artifacts** within seven days.
+The run summary includes the APK's SHA-256 checksum.
 
-With no signing secrets, the artifact is `app-release-unsigned.apk`. Sign it
-before installing. For an installable `app-release.apk`, add these repository
-secrets under **Settings → Secrets and variables → Actions**.
+Configure all four repository secrets under **Settings → Secrets and variables → Actions**.
 
 | Secret | Value |
 | --- | --- |
@@ -44,7 +43,7 @@ secrets under **Settings → Secrets and variables → Actions**.
 | `RELEASE_KEY_ALIAS` | Signing key alias |
 | `RELEASE_KEY_PASSWORD` | Key password, even if it matches the store password |
 
-Partial configuration or failed signature verification stops the upload.
+Missing or invalid signing credentials stop the upload.
 Keep the signing key backed up and use the same key for future updates.
 
 ## HUD and playback
@@ -271,26 +270,8 @@ including volume and HUD dismissal, are blocked. Touch controls, battery sync an
 
 ## Testing without a motorcycle
 
-Every push to `main` triggers [Android CI](../.github/workflows/build.yml).
-It runs JVM tests and lint for both variants, builds both APKs and checks ZIP
-integrity, alignment, debuggability, debug signing and the release R8 mapping.
-CI installs missing emulator packages and starts a fresh Android 11 emulator
-while Gradle builds the APKs. Tests wait for Android and its package manager.
-CI signs a copy of the optimized release APK with a temporary test key and
-deletes the key after signing. It installs both APKs side by side and tests each HUD separately.
-The test waits for the landscape HUD to
-collapse, taps the default capsule and times the next collapse. It allows
-11.5–15 seconds for the 12-second timer, including input and polling delays.
-Real BLE timing still needs a physical cluster.
-
-The run summary shows SDK setup time, Gradle duration and task counts, APK sizes,
-remaining boot wait, HUD timings, test counts and lint findings. Lint warnings fail the check.
-Download `android-reports` for details or `app-debug` for the debug APK.
-If a check fails after emulator launch, `hud-failure` retains the emulator log for three days.
-HUD failures also include the screenshot, recent Logcat output and window state
-when ADB is available.
-Release APK downloads remain manual. To reproduce the Gradle checks locally,
-use the wrapper below or `.\gradlew.bat` on Windows.
+Run JVM tests, lint and both APK builds locally with the Gradle wrapper.
+Use `.\gradlew.bat` on Windows. Real BLE timing still needs a physical cluster.
 
 ```bash
 ./gradlew -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \
