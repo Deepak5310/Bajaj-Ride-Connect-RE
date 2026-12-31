@@ -9,12 +9,16 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,9 +38,14 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.bajaj.rideconnect.re.BleConnectionState
 import com.bajaj.rideconnect.re.LinkPhase
 import compose.icons.FeatherIcons
@@ -69,33 +78,66 @@ internal fun BluetoothIndicator(connection: BleConnectionState, modifier: Modifi
 }
 
 @Composable
-internal fun Modifier.fadingMarquee(scroll: ScrollState): Modifier {
+internal fun SongTitle(
+    text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier,
+    scroll: ScrollState = remember(text) { ScrollState(0) }
+) {
+    BoxWithConstraints(modifier) {
+        Text(
+            text.trim(), style = style, color = color, maxLines = 1, softWrap = false,
+            autoSize = TitleSize(style.fontSize, constraints.maxWidth), modifier = Modifier.fadingMarquee(scroll)
+        )
+    }
+}
+
+// Horizontal scrolling measures text without a width limit. Fit against the visible width instead.
+private data class TitleSize(val preferred: TextUnit, val width: Int) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
+        titleFontSize(preferred) { performLayout(constraints, text, it).size.width <= width }
+}
+
+internal inline fun titleFontSize(preferred: TextUnit, fits: (TextUnit) -> Boolean): TextUnit {
+    if (fits(preferred)) return preferred
+    val smallest = (preferred.value - 1f).sp
+    if (!fits(smallest)) return preferred
+    val middle = (preferred.value - 0.5f).sp
+    return if (fits(middle)) middle else smallest
+}
+
+internal fun titleScrollMillis(distance: Int, position: Int, pixelsPerSecond: Float): Int {
+    if (distance <= position) return 0
+    val duration = maxOf(800f, distance * 1000f / pixelsPerSecond)
+    return (duration * (distance - position) / distance).roundToInt()
+}
+
+@Composable
+private fun Modifier.fadingMarquee(scroll: ScrollState): Modifier {
+    val scrolling = Modifier.horizontalScroll(scroll, enabled = false)
     val distance = scroll.maxValue
-    if (distance !in 1 until Int.MAX_VALUE) return horizontalScroll(scroll, enabled = false)
+    if (distance !in 1 until Int.MAX_VALUE) return then(scrolling)
 
     val speed = with(LocalDensity.current) { 24.dp.toPx() }
     LaunchedEffect(scroll, distance, speed) {
         while (isActive) {
             if (scroll.value == 0) delay(900.milliseconds)
-            val duration = ((distance - scroll.value).coerceAtLeast(0) * 1000f / speed).roundToInt()
-            scroll.animateScrollTo(distance, tween(duration, easing = LinearEasing))
+            val duration = titleScrollMillis(distance, scroll.value, speed)
+            if (duration > 0) scroll.animateScrollTo(distance, tween(duration, easing = LinearEasing))
             delay(1_100.milliseconds)
             scroll.scrollTo(0)
         }
     }
     return graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithCache {
         val rtl = layoutDirection == LayoutDirection.Rtl
-        val start = if (scroll.canScrollBackward) Color.Transparent else Color.Black
-        val end = if (scroll.canScrollForward) Color.Transparent else Color.Black
-        val fade = Brush.horizontalGradient(
-            0f to start, 0.12f to Color.Black, 0.88f to Color.Black, 1f to end,
-            startX = if (rtl) size.width else 0f, endX = if (rtl) 0f else size.width
-        )
+        val width = (size.width * 0.12f).coerceAtLeast(1f)
+        val fade = Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), endX = width)
+        val reverse = Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = size.width - width)
         onDrawWithContent {
             drawContent()
-            drawRect(fade, blendMode = BlendMode.DstIn)
+            val left = if (rtl) distance - scroll.value else scroll.value
+            drawRect(fade, alpha = (left / width).coerceIn(0f, 1f), blendMode = BlendMode.DstOut)
+            drawRect(reverse, alpha = ((distance - left) / width).coerceIn(0f, 1f), blendMode = BlendMode.DstOut)
         }
-    }.horizontalScroll(scroll, enabled = false)
+    }.then(scrolling)
 }
 
 // Live status must stay visible even when Android's animator duration scale is zero.

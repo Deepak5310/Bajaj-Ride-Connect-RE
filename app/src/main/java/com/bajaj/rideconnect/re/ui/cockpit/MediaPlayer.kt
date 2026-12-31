@@ -207,11 +207,9 @@ private fun TrackDetails(track: MediaTrackInfo, artSize: Dp) {
                     )
                 }
             }
-            Text(
-                track.title.ifBlank { status },
-                style = type.titleMedium,
-                color = colors.onSurface, maxLines = 1, softWrap = false,
-                modifier = Modifier.fadingMarquee(remember(track.trackKey) { ScrollState(0) })
+            SongTitle(
+                track.title.ifBlank { status }, type.titleMedium, colors.onSurface,
+                scroll = remember(track.trackKey) { ScrollState(0) }
             )
             if (empty || track.artist.isNotBlank()) {
                 Text(

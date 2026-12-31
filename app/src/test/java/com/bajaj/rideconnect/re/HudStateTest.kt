@@ -1,8 +1,11 @@
 package com.bajaj.rideconnect.re
 
+import androidx.compose.ui.unit.sp
 import com.bajaj.rideconnect.re.ui.cockpit.MediaTrackInfo
 import com.bajaj.rideconnect.re.ui.cockpit.PillNotice
 import com.bajaj.rideconnect.re.ui.cockpit.labelFor
+import com.bajaj.rideconnect.re.ui.cockpit.titleFontSize
+import com.bajaj.rideconnect.re.ui.cockpit.titleScrollMillis
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -10,6 +13,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HudStateTest {
+    @Test
+    fun titleUsesLargestReadableSizeThatFitsOrScrollsAtFullSize() {
+        for (size in listOf(11, 14, 18)) {
+            val preferred = size.sp
+            assertEquals(preferred, titleFontSize(preferred) { true })
+            assertEquals((size - 0.5f).sp, titleFontSize(preferred) { it < preferred })
+            assertEquals((size - 1).sp, titleFontSize(preferred) { it <= (size - 1).sp })
+            assertEquals(preferred, titleFontSize(preferred) { false })
+        }
+    }
+
+    @Test
+    fun shortScrollHasTimeToReadAndResumesAtTheSameSpeed() {
+        assertEquals(800, titleScrollMillis(12, 0, 48f))
+        assertEquals(400, titleScrollMillis(12, 6, 48f))
+        assertEquals(2_000, titleScrollMillis(96, 0, 48f))
+        assertEquals(2_000, titleScrollMillis(48, 0, 24f))
+        assertEquals(0, titleScrollMillis(0, 0, 24f))
+        assertEquals(0, titleScrollMillis(48, 48, 24f))
+    }
+
     @Test
     fun volumeNoticeExpiresSoonerThanTrackAndLinkNotices() {
         assertEquals(1_500L, PillNotice.Volume(6).duration.inWholeMilliseconds)

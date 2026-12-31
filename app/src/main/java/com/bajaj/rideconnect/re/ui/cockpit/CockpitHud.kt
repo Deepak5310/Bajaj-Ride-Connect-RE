@@ -513,11 +513,15 @@ private fun TabDetails(content: TabContent, landscape: Boolean) {
             notice is PillNotice.Track -> Icon(FeatherIcons.Music, null, Modifier.size(17.dp), tint = accent)
             else -> BluetoothIndicator(connection, Modifier.size(if (connection.busy) 20.dp else 17.dp), 17.dp)
         }
-        Text(
-            if (notice is PillNotice.Volume) notice.level.toString() else content.label,
-            color = if (notice == null) colors.onSurface else accent, style = MaterialTheme.typography.labelMedium,
-            maxLines = 1, modifier = Modifier.widthIn(max = if (landscape) 96.dp else 76.dp).basicMarquee()
-        )
+        val width = Modifier.widthIn(max = if (landscape) 96.dp else 76.dp)
+        val color = if (notice == null) colors.onSurface else accent
+        val style = MaterialTheme.typography.labelMedium
+        if (content.music || notice is PillNotice.Track) {
+            SongTitle(content.label, style, color, width)
+        } else {
+            val label = if (notice is PillNotice.Volume) notice.level.toString() else content.label
+            Text(label, color = color, style = style, maxLines = 1, modifier = width.basicMarquee())
+        }
         if (content.music && (connection.isConnected || connection.busy)) {
             Box(Modifier.size(6.dp).background(connection.phase.indicatorColor(), CircleShape))
         }

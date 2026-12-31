@@ -185,10 +185,9 @@ private fun Modifier.faceInward(onRight: Boolean) = layout { measurable, bounds 
 @Composable
 private fun EdgeTitle(title: String, accent: Color, onRight: Boolean, scroll: ScrollState) {
     Box(Modifier.fillMaxSize().faceInward(onRight), contentAlignment = Alignment.Center) {
-        Text(
-            title, color = lerp(accent, Color.White, 0.35f), style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
-            modifier = Modifier.fadingMarquee(scroll).padding(horizontal = 2.dp)
+        SongTitle(
+            title, MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            lerp(accent, Color.White, 0.35f), Modifier.padding(horizontal = 2.dp), scroll
         )
     }
 }
