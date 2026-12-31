@@ -32,7 +32,7 @@ Gradle builds the release APK with R8 and resource shrinking. The workflow check
 the R8 mapping and rejects debuggable APKs before signing. It verifies the
 signature, alignment and ZIP integrity before uploading `app-release.apk`.
 Download it from **Actions → Android Release → Artifacts** within seven days.
-The run summary includes the APK's SHA-256 checksum.
+GitHub shows the APK's SHA-256 digest alongside the artifact.
 
 Configure all four repository secrets under **Settings → Secrets and variables → Actions**.
 
@@ -43,7 +43,8 @@ Configure all four repository secrets under **Settings → Secrets and variables
 | `RELEASE_KEY_ALIAS` | Signing key alias |
 | `RELEASE_KEY_PASSWORD` | Key password, even if it matches the store password |
 
-Missing or invalid signing credentials stop the upload.
+If any secrets are missing, the workflow reports their names and stops before checkout.
+Invalid credentials stop signing and prevent upload.
 Keep the signing key backed up and use the same key for future updates.
 
 ## HUD and playback
