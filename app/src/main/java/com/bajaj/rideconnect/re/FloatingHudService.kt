@@ -99,9 +99,10 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private val rideSettings by lazy { RideSettings(this) }
     private val hudPrefs by lazy { getSharedPreferences("hud", MODE_PRIVATE) }
     private val pill by lazy { PillPosition(hudPrefs.getFloat(PILL_POSITION, 0.5f)) }
+    private var cameraOnRight by mutableStateOf<Boolean?>(null)
     private var edge by mutableStateOf<HudEdge?>(null)
     private var separateDockFailed by mutableStateOf(false)
-    private val separateDock get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE && edge?.onRight == true && !separateDockFailed
+    private val separateDock get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE && cameraOnRight == true && !separateDockFailed
     private val hud by lazy { HudState(hudPrefs) }
     private var isExpanded = true
     private var timelineRequested = false
@@ -309,6 +310,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         CockpitHud(
             connection = bleState,
             edge = edge,
+            cameraOnRight = cameraOnRight,
             dockHost = { DockHost(it) },
             monitor = bleManager.monitor,
             optionEnabled = rideSettings::get,
@@ -414,7 +416,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     private fun overlayGravity(): Int {
-        val right = edge?.onRight ?: return Gravity.TOP or Gravity.START
+        val right = cameraOnRight ?: return Gravity.TOP or Gravity.START
         // Cutout bounds use physical screen coordinates, with the origin on the left in every locale.
         val side = if (right) Gravity.END else Gravity.START
         return Gravity.getAbsoluteGravity(Gravity.TOP or side, View.LAYOUT_DIRECTION_LTR)
@@ -425,9 +427,15 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val display = hudDisplay
         rotation = display?.rotation
-        val cutout = if (isLandscape && rideSettings[RideOption.SMART_EDGE]) display?.cutout else null
-        val bounds = cutout?.let { overlayBounds(display) }
-        val tab = bounds?.let { [frame, height] -> cutout.cameraEdge(frame, height, metrics.density) }
+        val cutout = if (isLandscape) display?.cutout else null
+        val right = cutout?.let {
+            HudEdge.cameraOnRight(it.safeInsetLeft, it.safeInsetRight, !it.boundingRectLeft.isEmpty, !it.boundingRectRight.isEmpty)
+        }
+        cameraOnRight = right
+        val [frame, height] = overlayBounds(display)
+        val tab = if (cutout != null && right != null && rideSettings[RideOption.SMART_EDGE]) {
+            cutout.cameraEdge(right, frame, height, metrics.density)
+        } else null
         edge = tab
         params.gravity = overlayGravity()
         params.y = 0
@@ -436,9 +444,8 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             params.height = WindowManager.LayoutParams.MATCH_PARENT
         } else if (tab != null) {
             params.width = maxOf(tab.widthPx, (HudEdge.MIN_TOUCH_DP * metrics.density).roundToInt())
-            params.height = bounds.second
+            params.height = height
         } else {
-            val frame = (bounds ?: overlayBounds(display)).first
             params.width = WindowManager.LayoutParams.WRAP_CONTENT
             params.height = (PillPosition.HEIGHT_DP * metrics.density).roundToInt()
             pill.setBounds(frame.top, frame.bottom, params.height, (8 * metrics.density).roundToInt())
@@ -446,8 +453,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         }
     }
 
-    private fun DisplayCutout.cameraEdge(frame: Rect, height: Int, density: Float): HudEdge? {
-        val right = safeInsetRight > 0
+    private fun DisplayCutout.cameraEdge(right: Boolean, frame: Rect, height: Int, density: Float): HudEdge? {
         val camera = if (right) boundingRectRight else boundingRectLeft
         val width = if (right) safeInsetRight else safeInsetLeft
         return HudEdge.fit(width, right, camera.top until camera.bottom, frame.top until frame.bottom, density, height)

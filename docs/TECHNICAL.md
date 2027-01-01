@@ -51,10 +51,12 @@ Keep the signing key backed up and use the same key for future updates.
 
 - Google Maps handles navigation. If unavailable, the app tries a map intent.
   The landscape dock targets 30% of the available width with a 192 dp minimum.
-  The draggable capsule is the default. Enable **Smart Edge** in Ride settings
-  to use a compatible landscape cutout. The upper strip shows playback progress
-  and the lower strip shows the track title and Bluetooth status. Volume changes
-  replace the title for 1.5 seconds. Both tap targets extend to at least 48 dp.
+  The draggable capsule is the default. In landscape, the dock and capsule
+  follow a left or right camera cutout edge even when **Smart Edge** is off.
+  Enable **Smart Edge** in Ride settings to use a compatible landscape cutout.
+  The upper strip shows playback progress and the lower strip shows the track
+  title and Bluetooth status. Volume changes replace the title for 1.5 seconds.
+  Both tap targets extend to at least 48 dp.
   Portrait and displays without enough space use the draggable capsule.
   Its relative position, the pin and collapsed state survive restarts.
 - The 12-second collapse timer stops during touch, seeking, bike selection, settings and diagnostics.
@@ -314,8 +316,10 @@ original scale after testing.
    the player handles one command. Some players restart the current track.
    Revoke notification access and check that the HUD clears the track.
    Grant it again and verify that the current track returns.
-4. Start with **Smart Edge** off and note the capsule position. Turn it on,
-   collapse the dock and check both landscape rotations on a compatible display.
+4. With **Smart Edge** off, drag the capsule and rotate between both landscape
+   orientations. Check that the capsule keeps its relative height and the dock
+   opens from the camera side in both. Turn **Smart Edge** on, collapse the dock
+   and check both landscape rotations on a compatible display.
    Reopen the app to verify the choice persists. Portrait should still show the
    capsule. Turn Smart Edge off and check that the capsule returns to its saved position.
 

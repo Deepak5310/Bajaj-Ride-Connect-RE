@@ -75,6 +75,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -132,6 +133,7 @@ private enum class DockPage { MUSIC, SETTINGS, DIAGNOSTICS, BIKES }
 internal fun CockpitHud(
     modifier: Modifier = Modifier,
     edge: HudEdge? = null,
+    cameraOnRight: Boolean? = edge?.onRight,
     dockHost: @Composable (@Composable () -> Unit) -> Unit = { it() },
     connection: BleConnectionState = BleConnectionState(),
     hud: HudState = remember { HudState() },
@@ -201,7 +203,7 @@ internal fun CockpitHud(
     }
 
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val fromRight = edge?.onRight ?: rtl
+    val fromRight = cameraOnRight ?: rtl
     val atEnd = fromRight != rtl
     Box(modifier, contentAlignment = if (atEnd) Alignment.CenterEnd else Alignment.CenterStart) {
         if (isLandscape && edge != null) {
@@ -210,7 +212,7 @@ internal fun CockpitHud(
             }
         } else if (!dockWindow) {
             val visibleNotice = notice.takeUnless { it is PillNotice.Track && it.title != mediaInfo.title }
-            EdgeTab(isLandscape, connection, mediaInfo, coverTint, visibleNotice, onPillDrag, onPillDragEnd) {
+            EdgeTab(isLandscape, fromRight, atEnd, connection, mediaInfo, coverTint, visibleNotice, onPillDrag, onPillDragEnd) {
                 if (isLandscape) hud.collapse(false)
                 else Toast.makeText(context, rotateToastText, Toast.LENGTH_SHORT).show()
             }
@@ -232,8 +234,6 @@ internal fun CockpitHud(
                 }
             }
 
-            val shape = if (atEnd) RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp)
-            else RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp)
             Column(
                 Modifier.fillMaxSize().graphicsLayer { translationX = (if (fromRight) size.width else -size.width) * (1f - slide.value) }
                     .pointerInput(Unit) {
@@ -251,7 +251,7 @@ internal fun CockpitHud(
                             }
                         }
                     }
-                    .clip(shape).background(MaterialTheme.colorScheme.background)
+                    .clip(edgeShape(atEnd, 22.dp)).background(MaterialTheme.colorScheme.background)
                     .statusBarsPadding().padding(horizontal = 10.dp)
             ) {
                 DockHeader(hud, page, monitor, fromRight) {
@@ -423,9 +423,14 @@ private fun BikeControls(connection: BleConnectionState, onBikeClick: () -> Unit
 internal fun PillNotice.Link.labelFor(connection: BleConnectionState): Int =
     if (!connected && (connection.busy || connection.phase == LinkPhase.RETRY)) R.string.pill_reconnecting else connection.label
 
+private fun edgeShape(atEnd: Boolean, radius: Dp) = if (atEnd) RoundedCornerShape(topStart = radius, bottomStart = radius)
+else RoundedCornerShape(topEnd = radius, bottomEnd = radius)
+
 @Composable
 private fun EdgeTab(
     landscape: Boolean,
+    fromRight: Boolean,
+    atEnd: Boolean,
     connection: BleConnectionState,
     track: MediaTrackInfo,
     coverTint: Color?,
@@ -436,6 +441,7 @@ private fun EdgeTab(
 ) {
     val colors = MaterialTheme.colorScheme
     val description = stringResource(if (landscape) R.string.cd_expand_hud else R.string.cd_rotate_screen)
+    val anchor = if (atEnd) Alignment.CenterEnd else Alignment.CenterStart
     val playing = track.hasPlayingTitle
     val label = when (notice) {
         is PillNotice.Volume -> stringResource(R.string.pill_volume, notice.level)
@@ -456,7 +462,7 @@ private fun EdgeTab(
     )
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
+        shape = edgeShape(atEnd, 24.dp),
         color = background,
         modifier = Modifier.height(PillPosition.HEIGHT_DP.dp)
             .semantics {
@@ -469,20 +475,27 @@ private fun EdgeTab(
             modifier = Modifier.drawWithCache {
                 val color = tint
                 if (color.alpha == 0f) return@drawWithCache onDrawBehind {}
-                val wash = Brush.horizontalGradient(listOf(color, color.copy(alpha = 0f)))
+                val fade = color.copy(alpha = 0f)
+                val wash = Brush.horizontalGradient(if (fromRight) listOf(fade, color) else listOf(color, fade))
                 onDrawBehind { drawRect(wash, alpha = 0.16f) }
-            }.padding(start = 12.dp, end = 8.dp),
+            }.padding(start = if (atEnd) 8.dp else 12.dp, end = if (atEnd) 12.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
+            @Composable
+            fun ExpandArrow() {
+                Icon(if (fromRight) FeatherIcons.ChevronLeft else FeatherIcons.ChevronRight, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+            }
+            if (atEnd) ExpandArrow()
             AnimatedContent(
                 targetState = TabContent(label, notice, connection, music = playing && notice == null),
-                modifier = Modifier.animateContentSize(tween(180), Alignment.CenterStart),
+                // Animating WRAP_CONTENT on a right-anchored overlay moves frame.left every frame and flickers.
+                modifier = if (fromRight) Modifier else Modifier.animateContentSize(tween(180), anchor),
                 contentKey = { it.key },
                 transitionSpec = { fadeIn(tween(110, 20)) togetherWith fadeOut(tween(80)) using null },
-                contentAlignment = Alignment.CenterStart, label = "Capsule content"
+                contentAlignment = anchor, label = "Capsule content"
             ) { content -> TabDetails(content, landscape) }
-            Icon(FeatherIcons.ChevronRight, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+            if (!atEnd) ExpandArrow()
         }
     }
 }

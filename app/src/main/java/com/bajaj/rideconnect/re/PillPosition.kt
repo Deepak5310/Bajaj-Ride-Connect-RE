@@ -34,6 +34,13 @@ internal data class HudEdge(
         private const val CAMERA_PX = 140
         private const val CLEARANCE_PX = 4
 
+        fun cameraOnRight(leftInset: Int, rightInset: Int, hasLeft: Boolean, hasRight: Boolean): Boolean? = when {
+            // Safe insets can include curved screen edges even on the side without a camera.
+            hasLeft != hasRight -> hasRight
+            leftInset != rightInset -> rightInset > leftInset
+            else -> null
+        }
+
         fun fit(widthPx: Int, onRight: Boolean, camera: IntRange, safe: IntRange, density: Float, screenHeight: Int): HudEdge? {
             if (widthPx < 22 * density || camera.isEmpty() || camera.first < 0 || camera.last >= screenHeight) return null
             val span = camera.last - camera.first + 1

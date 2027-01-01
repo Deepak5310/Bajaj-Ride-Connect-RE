@@ -93,4 +93,27 @@ class PillPositionTest {
         assertNull(HudEdge.fit(30, false, 60 until 305, screen, 1f, 320))
         assertNull(HudEdge.fit(30, false, 300 until 370, screen, 1f, 320))
     }
+
+    @Test
+    fun singleCutoutWinsOverEqualOrLargerOppositeInsets() {
+        assertEquals(true, HudEdge.cameraOnRight(leftInset = 40, rightInset = 40, hasLeft = false, hasRight = true))
+        assertEquals(false, HudEdge.cameraOnRight(leftInset = 40, rightInset = 40, hasLeft = true, hasRight = false))
+        assertEquals(true, HudEdge.cameraOnRight(leftInset = 40, rightInset = 12, hasLeft = false, hasRight = true))
+        assertEquals(false, HudEdge.cameraOnRight(leftInset = 12, rightInset = 40, hasLeft = true, hasRight = false))
+    }
+
+    @Test
+    fun detectsCameraSideAcrossSingleAsymmetricAndSymmetricCutouts() {
+        assertEquals(true, HudEdge.cameraOnRight(leftInset = 0, rightInset = 85, hasLeft = false, hasRight = true))
+        assertEquals(false, HudEdge.cameraOnRight(leftInset = 85, rightInset = 0, hasLeft = true, hasRight = false))
+        assertEquals(false, HudEdge.cameraOnRight(leftInset = 85, rightInset = 12, hasLeft = true, hasRight = true))
+        assertEquals(true, HudEdge.cameraOnRight(leftInset = 12, rightInset = 85, hasLeft = true, hasRight = true))
+        assertNull(HudEdge.cameraOnRight(leftInset = 40, rightInset = 40, hasLeft = true, hasRight = true))
+        assertEquals(true, HudEdge.cameraOnRight(leftInset = 0, rightInset = 85, hasLeft = false, hasRight = false))
+        assertEquals(false, HudEdge.cameraOnRight(leftInset = 85, rightInset = 0, hasLeft = false, hasRight = false))
+        assertEquals(true, HudEdge.cameraOnRight(leftInset = 0, rightInset = 0, hasLeft = false, hasRight = true))
+        assertEquals(false, HudEdge.cameraOnRight(leftInset = 0, rightInset = 0, hasLeft = true, hasRight = false))
+        assertNull(HudEdge.cameraOnRight(leftInset = 0, rightInset = 0, hasLeft = true, hasRight = true))
+        assertNull(HudEdge.cameraOnRight(leftInset = 0, rightInset = 0, hasLeft = false, hasRight = false))
+    }
 }
