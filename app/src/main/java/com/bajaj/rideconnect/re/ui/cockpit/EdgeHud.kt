@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +48,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
@@ -183,33 +183,27 @@ private fun Modifier.faceInward(onRight: Boolean) = layout { measurable, bounds 
 }
 
 @Composable
-private fun EdgeTitle(title: String, accent: Color, onRight: Boolean, scroll: ScrollState) {
-    Box(Modifier.fillMaxSize().faceInward(onRight), contentAlignment = Alignment.Center) {
-        SongTitle(
-            title, MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-            lerp(accent, Color.White, 0.35f), Modifier.padding(horizontal = 2.dp), scroll
-        )
-    }
-}
-
-@Composable
 private fun ColumnScope.EdgeControls(track: MediaTrackInfo, volumeLevel: Int?, connection: BleConnectionState, accent: Color, onRight: Boolean) {
-    // Retain the title position while volume feedback temporarily replaces it.
-    val scroll = remember(track.trackKey) { ScrollState(0) }
-    AnimatedContent(
-        targetState = volumeLevel,
-        contentKey = { it != null },
-        modifier = Modifier.weight(1f).fillMaxWidth(),
-        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(150)) using null },
-        label = "Edge volume"
-    ) { volume ->
-        if (volume == null) {
-            EdgeTitle(track.title.ifBlank { stringResource(track.statusLabel) }, accent, onRight, scroll)
-        } else {
-            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(if (volume == 0) FeatherIcons.VolumeX else FeatherIcons.Volume2, stringResource(R.string.pill_volume, volume), Modifier.size(16.dp), tint = accent)
-                VolumeBar(accent, volume)
-                Text(volume.toString(), style = MaterialTheme.typography.labelMedium, color = accent, maxLines = 1)
+    // Keep the marquee mounted so a volume change doesn't restart the title.
+    val titleAlpha = animateFloatAsState(if (volumeLevel == null) 1f else 0f, tween(150), label = "Edge title")
+    Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = titleAlpha.value }.faceInward(onRight), contentAlignment = Alignment.Center) {
+            SongTitle(
+                track.title.ifBlank { stringResource(track.statusLabel) }, MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                lerp(accent, Color.White, 0.35f), Modifier.padding(horizontal = 2.dp)
+            )
+        }
+        AnimatedContent(
+            targetState = volumeLevel, contentKey = { it != null }, modifier = Modifier.fillMaxSize(),
+            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(150)) using null },
+            label = "Edge volume"
+        ) { volume ->
+            if (volume != null) {
+                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(if (volume == 0) FeatherIcons.VolumeX else FeatherIcons.Volume2, stringResource(R.string.pill_volume, volume), Modifier.size(16.dp), tint = accent)
+                    VolumeBar(accent, volume)
+                    Text(volume.toString(), style = MaterialTheme.typography.labelMedium, color = accent, maxLines = 1)
+                }
             }
         }
     }

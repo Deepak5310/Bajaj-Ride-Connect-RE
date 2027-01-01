@@ -23,7 +23,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
@@ -178,27 +177,6 @@ class PulsarBleManager(context: Context) {
 
     fun isBluetoothEnabled(): Boolean = getAdapter()?.isEnabled == true
 
-    private fun openBluetoothSettings(callingContext: Context) {
-        try {
-            callingContext.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not launch Bluetooth settings: ${e.message}")
-        }
-    }
-
-    fun requestEnableBluetooth(callingContext: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !callingContext.isGranted(Manifest.permission.BLUETOOTH_CONNECT)) {
-            openBluetoothSettings(callingContext)
-            return
-        }
-
-        try {
-            callingContext.startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) {
-            openBluetoothSettings(callingContext)
-        }
-    }
-
     private fun pairedBikes(): List<Bike> = try {
         getAdapter()?.bondedDevices.orEmpty().mapNotNull { device ->
             if (bikes.value.saved.any { it.address == device.address }) return@mapNotNull null
@@ -232,10 +210,13 @@ class PulsarBleManager(context: Context) {
     private fun locationOff() = Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
         !context.getSystemService(LocationManager::class.java).isLocationEnabled
 
-    internal fun openPicker() {
+    internal fun openPicker(searchBikes: () -> Unit) {
         if (!isBluetoothEnabled() || picking) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && bikes.value.saved.isEmpty() && connectionState.value.phase == LinkPhase.STANDBY) {
-            discoverBikes()
+        // The enable result can arrive before the adapter's STATE_ON broadcast.
+        val phase = connectionState.value.phase
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && bikes.value.saved.isEmpty() && (phase == LinkPhase.STANDBY || phase == LinkPhase.OFF)) {
+            if (phase == LinkPhase.OFF) _connectionState.value = BleConnectionState()
+            searchBikes()
         } else if (hasConnectPermission()) {
             _bikes.value = bikes.value.copy(paired = pairedBikes())
         }

@@ -14,7 +14,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -207,10 +206,7 @@ private fun TrackDetails(track: MediaTrackInfo, artSize: Dp) {
                     )
                 }
             }
-            SongTitle(
-                track.title.ifBlank { status }, type.titleMedium, colors.onSurface,
-                scroll = remember(track.trackKey) { ScrollState(0) }
-            )
+            SongTitle(track.title.ifBlank { status }, type.titleMedium, colors.onSurface)
             if (empty || track.artist.isNotBlank()) {
                 Text(
                     if (empty) stringResource(R.string.media_open_player) else track.artist,

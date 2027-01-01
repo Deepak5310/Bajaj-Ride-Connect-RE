@@ -2,12 +2,11 @@ package com.bajaj.rideconnect.re.ui.cockpit
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.MarqueeSpacing
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +21,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,12 +38,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,11 +49,8 @@ import com.bajaj.rideconnect.re.BleConnectionState
 import com.bajaj.rideconnect.re.LinkPhase
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Bluetooth
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.abs
-import kotlin.math.roundToInt
-import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 internal fun LinkPhase.indicatorColor(): Color {
@@ -77,16 +73,32 @@ internal fun BluetoothIndicator(connection: BleConnectionState, modifier: Modifi
     }
 }
 
+private val titleGap = MarqueeSpacing(24.dp)
+
 @Composable
-internal fun SongTitle(
-    text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier,
-    scroll: ScrollState = remember(text) { ScrollState(0) }
-) {
+internal fun SongTitle(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier) {
-        Text(
-            text.trim(), style = style, color = color, maxLines = 1, softWrap = false,
-            autoSize = TitleSize(style.fontSize, constraints.maxWidth), modifier = Modifier.fadingMarquee(scroll)
-        )
+        val width = constraints.maxWidth
+        key(text) {
+            var overflow by remember(width) { mutableStateOf(false) }
+            Text(
+                text.trim(), style = style, color = color, maxLines = 1, softWrap = false,
+                autoSize = TitleSize(style.fontSize, width), onTextLayout = { overflow = it.size.width > width },
+                modifier = (if (overflow) titleFade else Modifier).basicMarquee(
+                    iterations = Int.MAX_VALUE, initialDelayMillis = 900, repeatDelayMillis = 0, spacing = titleGap, velocity = 24.dp
+                )
+            )
+        }
+    }
+}
+
+private val titleFade = Modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithCache {
+    val mask = Brush.horizontalGradient(
+        0f to Color.Transparent, 0.08f to Color.Black, 0.92f to Color.Black, 1f to Color.Transparent
+    )
+    onDrawWithContent {
+        drawContent()
+        drawRect(mask, blendMode = BlendMode.DstIn)
     }
 }
 
@@ -102,42 +114,6 @@ internal inline fun titleFontSize(preferred: TextUnit, fits: (TextUnit) -> Boole
     if (!fits(smallest)) return preferred
     val middle = (preferred.value - 0.5f).sp
     return if (fits(middle)) middle else smallest
-}
-
-internal fun titleScrollMillis(distance: Int, position: Int, pixelsPerSecond: Float): Int {
-    if (distance <= position) return 0
-    val duration = maxOf(800f, distance * 1000f / pixelsPerSecond)
-    return (duration * (distance - position) / distance).roundToInt()
-}
-
-@Composable
-private fun Modifier.fadingMarquee(scroll: ScrollState): Modifier {
-    val scrolling = Modifier.horizontalScroll(scroll, enabled = false)
-    val distance = scroll.maxValue
-    if (distance !in 1 until Int.MAX_VALUE) return then(scrolling)
-
-    val speed = with(LocalDensity.current) { 24.dp.toPx() }
-    LaunchedEffect(scroll, distance, speed) {
-        while (isActive) {
-            if (scroll.value == 0) delay(900.milliseconds)
-            val duration = titleScrollMillis(distance, scroll.value, speed)
-            if (duration > 0) scroll.animateScrollTo(distance, tween(duration, easing = LinearEasing))
-            delay(1_100.milliseconds)
-            scroll.scrollTo(0)
-        }
-    }
-    return graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithCache {
-        val rtl = layoutDirection == LayoutDirection.Rtl
-        val width = (size.width * 0.12f).coerceAtLeast(1f)
-        val fade = Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), endX = width)
-        val reverse = Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = size.width - width)
-        onDrawWithContent {
-            drawContent()
-            val left = if (rtl) distance - scroll.value else scroll.value
-            drawRect(fade, alpha = (left / width).coerceIn(0f, 1f), blendMode = BlendMode.DstOut)
-            drawRect(reverse, alpha = ((distance - left) / width).coerceIn(0f, 1f), blendMode = BlendMode.DstOut)
-        }
-    }.then(scrolling)
 }
 
 // Live status must stay visible even when Android's animator duration scale is zero.

@@ -60,6 +60,12 @@ Keep the signing key backed up and use the same key for future updates.
 - The 12-second collapse timer stops during touch, seeking, bike selection, settings and diagnostics.
   **Keep HUD open** in Ride settings disables the timer. The capsule briefly
   shows track changes, link status and volume.
+- Long titles loop with a gap and faded edges. Titles that fit stay still.
+  At 0x animator duration, the HUD uses normal timing locally. Other apps
+  and the system animation settings are unaffected.
+- If Android restricts background work, **Ride settings** links to the
+  app's system settings. Review battery restrictions there if the HUD stops
+  while the screen is locked.
 - Locking the screen pauses HUD rendering. During playback, the one-second
   ticker runs only for a visible timeline or a linked cluster. It estimates
   elapsed time from the latest player callback and catches up when the dock
@@ -95,8 +101,10 @@ below share its suffix after the first four hex digits. All offsets are zero-bas
 
 Tap the bike row in the landscape dock to open **Bikes**. Android 12 and later
 start discovery automatically when Bluetooth is on and there are no saved bikes.
-On Android 10 and 11, only **Search nearby bikes** prompts for Location. A
-transparent activity keeps the scan in the foreground for while-in-use access.
+On Android 10 and 11, only **Search nearby bikes** prompts for Location.
+A transparent activity handles the Bluetooth prompt and keeps discovery
+in the foreground on devices that block scans from overlays. Cancelling
+the prompt returns to Bikes. Closing the picker stops discovery.
 Saved and paired bikes connect directly even when Location is denied or off.
 The list shows devices advertising the OTC service or a matching name, plus
 matching Android pairings. Paired devices can be offline. The address suffix

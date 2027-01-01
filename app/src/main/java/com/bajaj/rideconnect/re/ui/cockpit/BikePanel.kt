@@ -60,7 +60,7 @@ internal fun BikePanel(manager: PulsarBleManager, connection: BleConnectionState
     val type = MaterialTheme.typography
 
     DisposableEffect(manager) { onDispose { manager.closePicker() } }
-    LaunchedEffect(off) { if (!off) manager.openPicker() }
+    LaunchedEffect(off) { if (!off) manager.openPicker(searchBikes) }
 
     Column(Modifier.fillMaxSize().navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         removing?.let { bike ->

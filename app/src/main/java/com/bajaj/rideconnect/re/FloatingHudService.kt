@@ -4,15 +4,19 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothAdapter
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.os.Binder
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
@@ -31,7 +35,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -100,6 +106,15 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private var isExpanded = true
     private var timelineRequested = false
 
+    // Keep the HUD responsive at 0x without changing the device's animation settings.
+    private val hudMotion = object : ContentObserver(Handler(Looper.getMainLooper())), MotionDurationScale {
+        override var scaleFactor = 1f
+        override fun onChange(selfChange: Boolean) {
+            val scale = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+            scaleFactor = if (scale > 0f) scale else 1f
+        }
+    }
+
     private lateinit var mediaStateListener: MediaStateListener
     private lateinit var bleManager: PulsarBleManager
     private lateinit var deviceStateMonitor: DeviceStateMonitor
@@ -108,13 +123,30 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         val manager get() = bleManager
     }
 
-    override fun onBind(intent: Intent): Binder = ScanBinder()
+    // The bound activity handles Bluetooth enable and discovery as one flow.
+    private var scanBound = false
+
+    override fun onBind(intent: Intent): Binder {
+        scanBound = true
+        return ScanBinder()
+    }
+
+    override fun onRebind(intent: Intent) {
+        scanBound = true
+    }
+
+    override fun onUnbind(intent: Intent): Boolean {
+        scanBound = false
+        return true
+    }
 
     override fun onCreate() {
         super.onCreate()
         savedStateRegistryController.performAttach()
         savedStateRegistryController.performRestore(null)
         lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, hudMotion)
+        hudMotion.onChange(false)
 
         bleManager = PulsarBleManager(this)
         startInForeground()
@@ -245,6 +277,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         setViewTreeLifecycleOwner(this@FloatingHudService)
         setViewTreeViewModelStoreOwner(this@FloatingHudService)
         setViewTreeSavedStateRegistryOwner(this@FloatingHudService)
+        setParentCompositionContext(createLifecycleAwareWindowRecomposer(hudMotion))
         setContent { MyPulsarTheme { content() } }
     }
 
@@ -339,14 +372,14 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     private fun searchBikes() {
-        if (!bleManager.isBluetoothEnabled()) return bleManager.requestEnableBluetooth(this)
+        if (scanBound) return
         val discovery = bleManager.bikes.value.discovery
         val intent = when {
+            !bleManager.isBluetoothEnabled() -> Intent(this, BikeScanActivity::class.java).setAction(BluetoothAdapter.ACTION_REQUEST_ENABLE)
             discovery == Discovery.LOCATION_OFF -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
             discovery == Discovery.PERMISSION -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri())
             bleManager.connectionState.value.phase == LinkPhase.PERMISSION -> Intent(this, MainActivity::class.java)
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> Intent(this, BikeScanActivity::class.java)
-            else -> return bleManager.discoverBikes()
+            else -> Intent(this, BikeScanActivity::class.java)
         }
         if (discovery == Discovery.LOCATION_OFF || discovery == Discovery.PERMISSION) hud.collapse(true)
         try {
@@ -497,6 +530,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     override fun onDestroy() {
+        contentResolver.unregisterContentObserver(hudMotion)
         displays.unregisterDisplayListener(rotationListener)
         lifecycle.currentState = Lifecycle.State.DESTROYED
         viewModelStore.clear()
