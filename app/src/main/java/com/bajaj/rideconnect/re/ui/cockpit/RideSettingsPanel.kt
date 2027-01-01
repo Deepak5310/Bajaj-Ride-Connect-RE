@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
@@ -93,11 +94,11 @@ internal fun RideSettingsPanel(hud: HudState, enabled: (RideOption) -> Boolean, 
 @Composable
 private fun SettingsLink(label: Int, color: Color, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = rowHeight).clickable(onClick = onClick).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().heightIn(min = rowHeight).clickable(onClick = onClick, role = Role.Button).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = color)
-        Icon(FeatherIcons.ChevronRight, null, tint = color)
+        Icon(FeatherIcons.ChevronRight, null, Modifier.size(20.dp), tint = color)
     }
 }
 
@@ -109,7 +110,7 @@ private fun SettingSwitch(label: Int, hint: String, checked: Boolean, onChange: 
         Modifier.fillMaxWidth().heightIn(min = rowHeight).toggleable(checked, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 12.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Column(Modifier.weight(1f)) {
             Text(stringResource(label), style = type.labelLarge, color = colors.onSurface)

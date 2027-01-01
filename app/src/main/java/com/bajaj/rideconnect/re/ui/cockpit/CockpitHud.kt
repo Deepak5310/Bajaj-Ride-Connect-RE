@@ -68,6 +68,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -116,8 +117,9 @@ data class MediaTrackInfo(
     val hasPermission: Boolean = true
 ) {
     // Playback flags and reissued bitmaps can change without a track change.
-    internal val trackKey = Triple(source, title, artist)
-    internal val hasPlayingTitle get() = isPlaying && title.isNotBlank()
+    internal val displayTitle = title.trim().replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')
+    internal val trackKey = Triple(source, displayTitle, artist)
+    internal val hasPlayingTitle get() = isPlaying && displayTitle.isNotEmpty()
     val hasTrack = isPlaying || durationSec > 0 || title.isNotBlank() || artist.isNotBlank() || albumArt != null
     val statusLabel: Int get() = when {
         isPlaying -> R.string.media_status_playing
@@ -134,6 +136,7 @@ internal fun CockpitHud(
     modifier: Modifier = Modifier,
     edge: HudEdge? = null,
     cameraOnRight: Boolean? = edge?.onRight,
+    cameraWidthPx: Int = 0,
     dockHost: @Composable (@Composable () -> Unit) -> Unit = { it() },
     connection: BleConnectionState = BleConnectionState(),
     hud: HudState = remember { HudState() },
@@ -177,7 +180,7 @@ internal fun CockpitHud(
         var previous by remember { mutableStateOf(current) }
         LaunchedEffect(current) {
             if (current != null) {
-                if (previous != null && previous != current) hud.notice = PillNotice.Track(mediaInfo.title)
+                if (previous != null && previous != current && hud.notice == null) hud.notice = PillNotice.Track(mediaInfo.displayTitle)
                 previous = current
             }
         }
@@ -189,7 +192,7 @@ internal fun CockpitHud(
             dockWindow = true
         } else {
             if (!isLandscape) slide.snapTo(0f)
-            else if (dockWindow) slide.animateTo(0f, tween(210))
+            else if (dockWindow) slide.animateTo(0f, tween((210 * slide.value).toInt()))
             dockWindow = false
             onExpandedChanged(false)
         }
@@ -211,7 +214,7 @@ internal fun CockpitHud(
                 SmartEdge(edge, mediaInfo, coverTint, positionSeconds, connection, (notice as? PillNotice.Volume)?.level) { hud.collapse(false) }
             }
         } else if (!dockWindow) {
-            val visibleNotice = notice.takeUnless { it is PillNotice.Track && it.title != mediaInfo.title }
+            val visibleNotice = notice.takeUnless { it is PillNotice.Track && it.title != mediaInfo.displayTitle }
             EdgeTab(isLandscape, fromRight, atEnd, connection, mediaInfo, coverTint, visibleNotice, onPillDrag, onPillDragEnd) {
                 if (isLandscape) hud.collapse(false)
                 else Toast.makeText(context, rotateToastText, Toast.LENGTH_SHORT).show()
@@ -222,7 +225,7 @@ internal fun CockpitHud(
             if (showDock) LaunchedEffect(Unit) {
                 if (fullyOpen) return@LaunchedEffect
                 withFrameNanos {}
-                slide.animateTo(1f, tween(240))
+                slide.animateTo(1f, tween((240 * (1f - slide.value)).toInt()))
             }
             var touching by remember { mutableStateOf(false) }
             var interactions by remember { mutableIntStateOf(0) }
@@ -234,6 +237,7 @@ internal fun CockpitHud(
                 }
             }
 
+            val sideInset = with(LocalDensity.current) { maxOf(10.dp, cameraWidthPx.toDp() + 4.dp) }
             Column(
                 Modifier.fillMaxSize().graphicsLayer { translationX = (if (fromRight) size.width else -size.width) * (1f - slide.value) }
                     .pointerInput(Unit) {
@@ -252,7 +256,7 @@ internal fun CockpitHud(
                         }
                     }
                     .clip(edgeShape(atEnd, 22.dp)).background(MaterialTheme.colorScheme.background)
-                    .statusBarsPadding().padding(horizontal = 10.dp)
+                    .statusBarsPadding().padding(start = if (atEnd) 10.dp else sideInset, end = if (atEnd) sideInset else 10.dp)
             ) {
                 DockHeader(hud, page, monitor, fromRight) {
                     page = if (page == DockPage.MUSIC || page == DockPage.DIAGNOSTICS) DockPage.SETTINGS else DockPage.MUSIC
@@ -448,7 +452,7 @@ private fun EdgeTab(
         is PillNotice.Track -> notice.title
         is PillNotice.Link -> stringResource(notice.labelFor(connection))
         null -> when {
-            playing -> track.title
+            playing -> track.displayTitle
             connection.isConnected -> connection.title()
             else -> connection.statusText()
         }

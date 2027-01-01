@@ -205,7 +205,7 @@ private fun ColumnScope.EdgeControls(track: MediaTrackInfo, volumeLevel: Int?, c
     Box(Modifier.weight(1f).fillMaxWidth()) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = titleAlpha.value }.faceInward(onRight), contentAlignment = Alignment.Center) {
             SongTitle(
-                track.title.ifBlank { stringResource(track.statusLabel) }, MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                track.displayTitle.ifEmpty { stringResource(track.statusLabel) }, MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 lerp(accent, Color.White, 0.35f), Modifier.padding(horizontal = 2.dp)
             )
         }

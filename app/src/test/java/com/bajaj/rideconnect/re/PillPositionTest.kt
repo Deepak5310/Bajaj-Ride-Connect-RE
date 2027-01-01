@@ -48,6 +48,34 @@ class PillPositionTest {
     }
 
     @Test
+    fun pillCanCrossCameraButRestsOnTheNearestClearSide() {
+        pill.setBounds(0, 800, 100, 10, 360 until 440)
+        assertEquals(250, pill.y)
+        pill.moveBy(110f)
+        assertEquals(360, pill.y)
+        pill.settle()
+        assertEquals(450, pill.y)
+        pill.moveBy(-120f)
+        pill.settle()
+        assertEquals(250, pill.y)
+        pill.setBounds(0, 800, 100, 10)
+        pill.moveBy(100f)
+        pill.settle()
+        assertEquals(350, pill.y)
+    }
+
+    @Test
+    fun offsetCutoutsRespectTheSystemBarsAndTinyDisplays() {
+        val top = PillPosition(0f).apply { setBounds(50, 800, 100, 10, 80 until 180) }
+        val bottom = PillPosition(1f).apply { setBounds(0, 750, 100, 10, 620 until 720) }
+        assertEquals(190, top.y)
+        assertEquals(510, bottom.y)
+        pill.setBounds(0, 120, 100, 10, 40 until 80)
+        assertEquals(10, pill.y)
+        assertEquals(0.5f, pill.fraction)
+    }
+
+    @Test
     fun backgroundsReachBothScreenEdgesAndLeaveTheCameraGap() {
         for (onRight in listOf(false, true)) {
             val edge = checkNotNull(HudEdge.fit(53, onRight, 270 until 450, 48 until 693, 1.7f, 720))

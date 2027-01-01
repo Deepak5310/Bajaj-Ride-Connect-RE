@@ -8,17 +8,34 @@ internal class PillPosition(initialFraction: Float) {
         private set
     private var start = 0
     private var travel = 0
+    private var blocked = IntRange.EMPTY
 
     val y: Int get() = start + (fraction * travel).roundToInt()
 
-    fun setBounds(top: Int, bottom: Int, height: Int, margin: Int) {
+    fun setBounds(top: Int, bottom: Int, height: Int, margin: Int, camera: IntRange = IntRange.EMPTY) {
         val space = (bottom - top - height).coerceAtLeast(0)
         val inset = margin.coerceAtMost(space / 2)
         start = top + inset
         travel = space - 2 * inset
+        blocked = if (camera.isEmpty()) IntRange.EMPTY else (camera.first - height - inset + 1)..(camera.last + inset)
+        settle()
     }
 
     fun moveBy(pixels: Float) { if (travel > 0) fraction = (fraction + pixels / travel).coerceIn(0f, 1f) }
+
+    // Let the finger cross the cutout freely. Only adjust the resting position.
+    fun settle() {
+        val current = y
+        if (travel == 0 || current !in blocked) return
+        val above = blocked.first - 1
+        val below = blocked.last + 1
+        val target = when {
+            above >= start && (below > start + travel || current - above <= below - current) -> above
+            below <= start + travel -> below
+            else -> return
+        }
+        fraction = (target - start).toFloat() / travel
+    }
 
     companion object {
         const val HEIGHT_DP = 48

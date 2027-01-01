@@ -23,7 +23,6 @@ import android.os.Vibrator
 import android.provider.Settings
 import android.util.Log
 import android.view.Display
-import android.view.DisplayCutout
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
@@ -33,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -101,6 +101,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private val hudPrefs by lazy { getSharedPreferences("hud", MODE_PRIVATE) }
     private val pill by lazy { PillPosition(hudPrefs.getFloat(PILL_POSITION, 0.5f)) }
     private var cameraOnRight by mutableStateOf<Boolean?>(null)
+    private var cameraWidthPx by mutableIntStateOf(0)
     private var edge by mutableStateOf<HudEdge?>(null)
     private var separateDockFailed by mutableStateOf(false)
     private val separateDock get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE && cameraOnRight == true && !separateDockFailed
@@ -326,6 +327,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             connection = bleState,
             edge = edge,
             cameraOnRight = cameraOnRight,
+            cameraWidthPx = cameraWidthPx,
             dockHost = { DockHost(it) },
             monitor = bleManager.monitor,
             optionEnabled = rideSettings::get,
@@ -338,7 +340,11 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             positionSeconds = { mediaStateListener.positionSeconds },
             onTimelineVisible = ::onTimelineVisible,
             onPillDrag = ::movePill,
-            onPillDragEnd = { hudPrefs.edit { putFloat(PILL_POSITION, pill.fraction) } },
+            onPillDragEnd = {
+                pill.settle()
+                updatePillPosition()
+                hudPrefs.edit { putFloat(PILL_POSITION, pill.fraction) }
+            },
             onExpandedChanged = ::onExpandedChanged,
             onPlayPauseToggle = mediaStateListener::togglePlayPause,
             onSkipNext = mediaStateListener::skipNext,
@@ -427,7 +433,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     private fun dockWidth(): Int {
         val metrics = resources.displayMetrics
         // Keep the three playback targets and their padding visible on narrow screens.
-        return maxOf((maxOf(metrics.widthPixels, metrics.heightPixels) * 0.30f).toInt(), (192 * metrics.density).toInt())
+        return maxOf((maxOf(metrics.widthPixels, metrics.heightPixels) * 0.30f).toInt(), (192 * metrics.density).toInt() + cameraWidthPx)
     }
 
     private fun overlayGravity(): Int {
@@ -447,9 +453,17 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             HudEdge.cameraOnRight(it.safeInsetLeft, it.safeInsetRight, !it.boundingRectLeft.isEmpty, !it.boundingRectRight.isEmpty)
         }
         cameraOnRight = right
+        val camera = if (cutout != null && right != null) {
+            cameraWidthPx = if (right) cutout.safeInsetRight else cutout.safeInsetLeft
+            val bounds = if (right) cutout.boundingRectRight else cutout.boundingRectLeft
+            bounds.top until bounds.bottom
+        } else {
+            cameraWidthPx = 0
+            IntRange.EMPTY
+        }
         val [frame, height] = overlayBounds(display)
-        val tab = if (cutout != null && right != null && rideSettings[RideOption.SMART_EDGE]) {
-            cutout.cameraEdge(right, frame, height, metrics.density)
+        val tab = if (right != null && rideSettings[RideOption.SMART_EDGE]) {
+            HudEdge.fit(cameraWidthPx, right, camera, frame.top until frame.bottom, metrics.density, height)
         } else null
         edge = tab
         params.gravity = overlayGravity()
@@ -463,15 +477,9 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         } else {
             params.width = WindowManager.LayoutParams.WRAP_CONTENT
             params.height = (PillPosition.HEIGHT_DP * metrics.density).roundToInt()
-            pill.setBounds(frame.top, frame.bottom, params.height, (8 * metrics.density).roundToInt())
+            pill.setBounds(frame.top, frame.bottom, params.height, (8 * metrics.density).roundToInt(), camera)
             params.y = pill.y
         }
-    }
-
-    private fun DisplayCutout.cameraEdge(right: Boolean, frame: Rect, height: Int, density: Float): HudEdge? {
-        val camera = if (right) boundingRectRight else boundingRectLeft
-        val width = if (right) safeInsetRight else safeInsetLeft
-        return HudEdge.fit(width, right, camera.top until camera.bottom, frame.top until frame.bottom, density, height)
     }
 
     private fun overlayBounds(display: Display?): Pair<Rect, Int> {
@@ -497,8 +505,13 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
 
     private fun movePill(delta: Float) {
         if (isExpanded || edge != null) return
-        val params = layoutParams ?: return
         pill.moveBy(delta)
+        updatePillPosition()
+    }
+
+    private fun updatePillPosition() {
+        if (isExpanded || edge != null) return
+        val params = layoutParams ?: return
         if (params.y == pill.y) return
         params.y = pill.y
         updateOverlayLayout(params)

@@ -53,6 +53,14 @@ class HudStateTest {
     }
 
     @Test
+    fun multilineTitlesStayOnOneLineWithoutResettingTheMarquee() {
+        val track = MediaTrackInfo(title = "  Night\ndrive  ")
+        assertEquals("Night drive", track.displayTitle)
+        assertEquals(track.trackKey, track.copy(title = "Night\r\ndrive").trackKey)
+        assertEquals(track.trackKey, track.copy(title = "Night drive", isPlaying = true).trackKey)
+    }
+
+    @Test
     fun emptyPlayerDoesNotHidePausedTracksOrStreamsWithMissingMetadata() {
         assertFalse(MediaTrackInfo().hasTrack)
         assertFalse(MediaTrackInfo(title = " ", source = "Player").hasTrack)

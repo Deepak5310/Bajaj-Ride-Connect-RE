@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.bajaj.rideconnect.re.Bike
 import com.bajaj.rideconnect.re.BleConnectionState
@@ -62,7 +63,7 @@ internal fun BikePanel(manager: PulsarBleManager, connection: BleConnectionState
     DisposableEffect(manager) { onDispose { manager.closePicker() } }
     LaunchedEffect(off) { if (!off) manager.openPicker(searchBikes) }
 
-    Column(Modifier.fillMaxSize().navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         removing?.let { bike ->
             Column(
                 Modifier.fillMaxSize().background(colors.surface).verticalScroll(rememberScrollState()).padding(12.dp),
@@ -101,10 +102,19 @@ internal fun BikePanel(manager: PulsarBleManager, connection: BleConnectionState
             else -> null
         }
         val sections = listOf(R.string.bikes_nearby to bikes.nearby, R.string.bikes_paired to bikes.paired, R.string.bikes_saved to bikes.saved)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().background(colors.surface, RoundedCornerShape(18.dp))) {
+        val empty = pending == null && sections.all { it.second.isEmpty() }
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth().background(colors.surface, RoundedCornerShape(20.dp)),
+            verticalArrangement = if (empty) Arrangement.Center else Arrangement.Top
+        ) {
             if (message != null) item {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (searching) Box(Modifier.size(18.dp)) { ConnectionSpinner(colors.primary) }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, if (empty) Alignment.CenterHorizontally else Alignment.Start)
+                ) {
+                    if (searching) Box(Modifier.size(20.dp)) { ConnectionSpinner(colors.primary) }
+                    else if (off) Icon(FeatherIcons.Bluetooth, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
                     val accent = when {
                         access != null -> colors.onSurfaceVariant
                         bikes.discovery == Discovery.FAILED -> colors.error
@@ -114,8 +124,11 @@ internal fun BikePanel(manager: PulsarBleManager, connection: BleConnectionState
                 }
             }
             if (pending != null) item { BikeRow(pending, connection, false, manager::selectBike) }
-            if (pending == null && sections.all { it.second.isEmpty() }) item {
-                Text(stringResource(R.string.bikes_hint), Modifier.padding(12.dp), style = type.bodyMedium, color = colors.onSurfaceVariant)
+            if (access == null && empty) item {
+                Text(
+                    stringResource(R.string.bikes_hint), Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                    style = type.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center
+                )
             }
             for ([title, group] in sections) {
                 if (group.isEmpty()) continue
@@ -138,8 +151,8 @@ internal fun BikePanel(manager: PulsarBleManager, connection: BleConnectionState
             shape = RoundedCornerShape(16.dp), color = colors.primaryContainer, contentColor = colors.onPrimaryContainer
         ) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
             ) {
                 val icon = when {
                     access != null -> FeatherIcons.Bluetooth
@@ -147,7 +160,7 @@ internal fun BikePanel(manager: PulsarBleManager, connection: BleConnectionState
                     bikes.discovery == Discovery.IDLE -> FeatherIcons.Plus
                     else -> FeatherIcons.RefreshCw
                 }
-                Icon(icon, null, Modifier.size(18.dp))
+                Icon(icon, null, Modifier.size(20.dp))
                 Text(stringResource(action), style = type.labelLarge)
             }
         }

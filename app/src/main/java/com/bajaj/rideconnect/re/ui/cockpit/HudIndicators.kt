@@ -82,7 +82,7 @@ internal fun SongTitle(text: String, style: TextStyle, color: Color, modifier: M
         key(text) {
             var overflow by remember(width) { mutableStateOf(false) }
             Text(
-                text.trim(), style = style, color = color, maxLines = 1, softWrap = false,
+                text, style = style, color = color, maxLines = 1, softWrap = false,
                 autoSize = TitleSize(style.fontSize, width), onTextLayout = { overflow = it.size.width > width },
                 modifier = (if (overflow) titleFade else Modifier).basicMarquee(
                     iterations = Int.MAX_VALUE, initialDelayMillis = 900, repeatDelayMillis = 0, spacing = titleGap, velocity = 24.dp

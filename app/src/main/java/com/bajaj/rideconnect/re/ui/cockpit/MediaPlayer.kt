@@ -171,9 +171,9 @@ private fun TrackDetails(track: MediaTrackInfo, artSize: Dp) {
     val type = MaterialTheme.typography
     val empty = !track.hasTrack
     val status = stringResource(track.statusLabel)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         updateTransition(track, label = "Album art").Crossfade(
-            contentKey = { it.trackKey }, animationSpec = tween(250),
+            contentKey = { it.trackKey to (it.albumArt != null) }, animationSpec = tween(250),
             modifier = Modifier.size(artSize).clip(RoundedCornerShape(13.dp)).background(colors.primary.copy(alpha = 0.12f))
         ) { item ->
             val artwork = item.albumArt
@@ -196,7 +196,7 @@ private fun TrackDetails(track: MediaTrackInfo, artSize: Dp) {
                     if (track.isPlaying) {
                         PlaybackBars()
                     } else {
-                        Icon(FeatherIcons.Pause, null, Modifier.size(12.dp), tint = colors.onSurfaceVariant)
+                        Icon(FeatherIcons.Pause, null, Modifier.size(13.dp, 11.dp), tint = colors.onSurfaceVariant)
                     }
                     Text(
                         track.source.ifEmpty { stringResource(R.string.media_source_default) },
@@ -206,7 +206,9 @@ private fun TrackDetails(track: MediaTrackInfo, artSize: Dp) {
                     )
                 }
             }
-            SongTitle(track.title.ifBlank { status }, type.titleMedium, colors.onSurface)
+            if (empty) {
+                Text(status, style = type.titleMedium, color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            } else SongTitle(track.displayTitle.ifEmpty { status }, type.titleMedium, colors.onSurface)
             if (empty || track.artist.isNotBlank()) {
                 Text(
                     if (empty) stringResource(R.string.media_open_player) else track.artist,
@@ -236,7 +238,7 @@ private fun TransportControls(track: MediaTrackInfo, onPlayPause: () -> Unit, on
             when (it) {
                 is PressInteraction.Press -> {
                     rebound?.cancel()
-                    scale.animateTo(0.9f, tween(90))
+                    scale.animateTo(0.9f, tween(70))
                 }
                 is PressInteraction.Release, is PressInteraction.Cancel -> rebound = this@LaunchedEffect.launch { scale.animateTo(1f, tween(130)) }
             }
@@ -268,7 +270,7 @@ private fun TransportControls(track: MediaTrackInfo, onPlayPause: () -> Unit, on
             AnimatedContent(
                 targetState = track.isPlaying, contentAlignment = Alignment.Center, label = "Play or pause",
                 transitionSpec = {
-                    val enter = fadeIn(tween(160, 60)) + scaleIn(tween(180, 40), initialScale = 0.55f)
+                    val enter = fadeIn(tween(140, 30)) + scaleIn(tween(160, 20), initialScale = 0.55f)
                     val exit = fadeOut(tween(110)) + scaleOut(tween(120), targetScale = 0.55f)
                     enter togetherWith exit using null
                 }
