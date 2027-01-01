@@ -77,6 +77,19 @@ class BikeListTest {
     }
 
     @Test
+    fun closingBlockedDiscoveryResumesOnlyAnIdleSavedBike() {
+        val saved = BikeList().verified(first)
+        for (discovery in Discovery.entries) {
+            val list = saved.copy(discovery = discovery)
+            assertEquals(discovery != Discovery.IDLE, list.shouldResumeOnClose(LinkPhase.STANDBY))
+            assertFalse(list.forget(first.address).shouldResumeOnClose(LinkPhase.STANDBY))
+            for (phase in LinkPhase.entries) {
+                if (phase != LinkPhase.STANDBY) assertFalse(list.shouldResumeOnClose(phase))
+            }
+        }
+    }
+
+    @Test
     fun manualSearchSuspendsAutomaticRetriesUntilClosed() {
         val search = BikeList().verified(first).copy(discovery = Discovery.SEARCHING)
         assertFalse(search.retryAfterLoss(first.address))

@@ -93,8 +93,7 @@ class MainActivity : ComponentActivity() {
 
     private fun launchHudAndMaps() {
         hudStarted = true
-        FloatingHudService.start(this)
-        launchGoogleMaps()
+        if (FloatingHudService.start(this)) launchGoogleMaps()
         finish()
     }
 

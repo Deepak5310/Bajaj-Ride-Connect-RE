@@ -32,6 +32,9 @@ internal data class BikeList(
 
     fun retryAfterLoss(address: String): Boolean = !discovery.pausesReconnect && preferred?.address == address
 
+    // A blocked scan can leave the saved bike idle after discovery cancelled its retry.
+    fun shouldResumeOnClose(phase: LinkPhase) = preferred != null && discovery != Discovery.IDLE && phase == LinkPhase.STANDBY
+
     fun forget(address: String) = copy(
         saved = saved.filterNot { it.address == address },
         preferred = preferred?.takeUnless { it.address == address }

@@ -82,7 +82,7 @@ data class BleConnectionState(
 class PulsarBleManager(context: Context) {
 
     private val context: Context = context.applicationContext
-    private var bluetoothAdapter = this.context.getSystemService(BluetoothManager::class.java)?.adapter
+    private val adapter get() = context.getSystemService(BluetoothManager::class.java)?.adapter
     private var bluetoothGatt: BluetoothGatt? = null
 
     internal val monitor = controlMonitorFactory(this.context)
@@ -170,15 +170,20 @@ class PulsarBleManager(context: Context) {
     // Some clusters omit the service UUID from advertisements. Always verify GATT before linking.
     private fun hasClusterName(name: String?): Boolean = !name.isNullOrBlank() && CLUSTER_HINTS.any { name.contains(it, ignoreCase = true) }
 
-    private fun getAdapter(): BluetoothAdapter? {
-        if (bluetoothAdapter?.isEnabled != true) { context.getSystemService(BluetoothManager::class.java)?.let { bluetoothAdapter = it.adapter } }
-        return bluetoothAdapter
+    fun isBluetoothEnabled(): Boolean = adapter?.isEnabled == true
+
+    private fun connectionAdapter(): BluetoothAdapter? {
+        val current = adapter
+        when {
+            current?.isEnabled != true -> disconnect()
+            !hasConnectPermission() -> disconnect(LinkPhase.PERMISSION)
+            else -> return current
+        }
+        return null
     }
 
-    fun isBluetoothEnabled(): Boolean = getAdapter()?.isEnabled == true
-
     private fun pairedBikes(): List<Bike> = try {
-        getAdapter()?.bondedDevices.orEmpty().mapNotNull { device ->
+        adapter?.bondedDevices.orEmpty().mapNotNull { device ->
             if (bikes.value.saved.any { it.address == device.address }) return@mapNotNull null
             val name = getDeviceName(device)
             if (hasClusterName(name) || device.uuids?.any { it.uuid == SERVICE_UUID } == true) {
@@ -191,20 +196,16 @@ class PulsarBleManager(context: Context) {
 
     // A normal startup or retry only ever targets the last completed handshake.
     fun startScanOrConnect() {
-        if (!isBluetoothEnabled()) return disconnect()
+        val available = connectionAdapter() ?: return
         val current = connectionState.value
         if (current.busy || current.isConnected || picking) return
         mainHandler.removeCallbacks(reconnectRunnable)
-        if (!hasConnectPermission()) {
-            _connectionState.value = BleConnectionState(LinkPhase.PERMISSION)
-            return
-        }
         val target = bikes.value.preferred
         if (target == null) {
             _connectionState.value = BleConnectionState()
             return
         }
-        if (retry.shouldScan(hasScanPermission())) startScan(target) else connect(target)
+        if (retry.shouldScan(hasScanPermission())) startScan(target) else connect(target, available)
     }
 
     private fun locationOff() = Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
@@ -233,7 +234,10 @@ class PulsarBleManager(context: Context) {
             _bikes.value = bikes.value.copy(discovery = blocked)
             return
         }
-        if (!connectionState.value.isConnected) cancelAttempts()
+        if (!connectionState.value.isConnected) {
+            cancelAttempts()
+            _connectionState.value = BleConnectionState()
+        }
         _bikes.value = bikes.value.copy(nearby = emptyList(), paired = pairedBikes())
         startScan(null)
     }
@@ -243,7 +247,7 @@ class PulsarBleManager(context: Context) {
     }
 
     internal fun closePicker() {
-        val resume = picking && connectionState.value.phase == LinkPhase.STANDBY
+        val resume = bikes.value.shouldResumeOnClose(connectionState.value.phase)
         if (picking) stopScan()
         _bikes.value = bikes.value.endDiscovery()
         if (resume) startScanOrConnect()
@@ -254,17 +258,18 @@ class PulsarBleManager(context: Context) {
         val bike = bikes.value.find(address) ?: if (current.address == address && current.phase == LinkPhase.FAILED) {
             Bike(address, current.deviceName)
         } else return
-        if (!isBluetoothEnabled() || !hasConnectPermission()) return
         if (current.address == address && (current.isConnected || current.phase == LinkPhase.CONNECTING)) return
+        val available = connectionAdapter() ?: return
         cancelAttempts()
         _bikes.value = bikes.value.endDiscovery()
-        connect(bike)
+        connect(bike, available)
     }
 
     internal fun forgetBike(address: String) {
         if (bikes.value.saved.none { it.address == address }) return
         if (connectionState.value.address == address) {
             if (picking) cleanupGattConnection() else cancelAttempts()
+            _connectionState.value = BleConnectionState()
         }
         val updated = bikes.value.forget(address)
         _bikes.value = updated
@@ -275,10 +280,8 @@ class PulsarBleManager(context: Context) {
     }
 
     private fun startScan(target: Bike?) {
-        val scanner = getAdapter()?.bluetoothLeScanner
         if (target == null) _bikes.value = bikes.value.copy(discovery = Discovery.SEARCHING)
         else _connectionState.value = BleConnectionState(LinkPhase.SCANNING, target.name, target.address)
-        if (scanner == null) return finishScan(Discovery.FAILED)
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 if (scan !== this) return
@@ -288,7 +291,9 @@ class PulsarBleManager(context: Context) {
                 val name = record?.deviceName?.takeIf { it.isNotBlank() } ?: getDeviceName(device).orEmpty()
                 if (target != null) {
                     stopScan()
-                    connect(target.copy(name = name.ifBlank { target.name }))
+                    // Access may have changed since the scan started.
+                    val available = connectionAdapter() ?: return
+                    connect(target.copy(name = name.ifBlank { target.name }), available)
                 } else if (hasClusterName(name) || record?.serviceUuids?.any { it.uuid == SERVICE_UUID } == true) {
                     _bikes.value = bikes.value.discover(Bike(device.address, name))
                 }
@@ -300,8 +305,9 @@ class PulsarBleManager(context: Context) {
                 finishScan(Discovery.FAILED)
             }
         }
-        scan = callback
         try {
+            val scanner = adapter?.bluetoothLeScanner ?: return finishScan(Discovery.FAILED)
+            scan = callback
             val mode = when {
                 target != null && retry.atLimit -> ScanSettings.SCAN_MODE_LOW_POWER
                 target != null && retry.isBackingOff -> ScanSettings.SCAN_MODE_BALANCED
@@ -333,7 +339,7 @@ class PulsarBleManager(context: Context) {
         scan = null
         mainHandler.removeCallbacks(scanTimeoutRunnable)
         try {
-            if (hasScanPermission()) getAdapter()?.bluetoothLeScanner?.stopScan(callback)
+            if (hasScanPermission()) adapter?.bluetoothLeScanner?.stopScan(callback)
         } catch (_: SecurityException) {
             Log.w(TAG, "Bluetooth scan permission revoked")
         } catch (e: RuntimeException) {
@@ -341,9 +347,8 @@ class PulsarBleManager(context: Context) {
         }
     }
 
-    private fun connect(bike: Bike) {
-        val adapter = getAdapter() ?: return
-        if (session != null || !hasConnectPermission()) return
+    private fun connect(bike: Bike, adapter: BluetoothAdapter) {
+        if (session != null) return
         val device = adapter.getRemoteDevice(bike.address)
         val name = getDeviceName(device)?.takeIf { it.isNotBlank() } ?: bike.name
         _connectionState.value = BleConnectionState(LinkPhase.CONNECTING, name, bike.address)
@@ -418,12 +423,14 @@ class PulsarBleManager(context: Context) {
     private fun recover(failure: GattSession.Failure) {
         Log.w(TAG, failure.message)
         val current = connectionState.value
-        cleanupGattConnection()
+        // Signal link loss before waiting for the Bluetooth stack to release the GATT client.
         when {
             !hasConnectPermission() -> _connectionState.value = BleConnectionState(LinkPhase.PERMISSION)
             bikes.value.retryAfterLoss(current.address) -> scheduleReconnect(current.phase, failure.detail)
-            !picking -> _connectionState.value = current.copy(phase = LinkPhase.FAILED, detail = failure.detail)
+            picking -> _connectionState.value = BleConnectionState()
+            else -> _connectionState.value = current.copy(phase = LinkPhase.FAILED, detail = failure.detail)
         }
+        cleanupGattConnection()
     }
 
     private fun cleanupGattConnection() {
@@ -433,7 +440,6 @@ class PulsarBleManager(context: Context) {
         controlChannel = null
         val gatt = bluetoothGatt
         bluetoothGatt = null
-        _connectionState.value = BleConnectionState()
         if (gatt != null && hasConnectPermission()) {
             try {
                 gatt.disconnect()
@@ -459,10 +465,10 @@ class PulsarBleManager(context: Context) {
         cleanupGattConnection()
     }
 
-    private fun disconnect() {
+    private fun disconnect(phase: LinkPhase = LinkPhase.OFF) {
+        _connectionState.value = BleConnectionState(phase)
         cancelAttempts()
         _bikes.value = bikes.value.endDiscovery()
-        _connectionState.value = BleConnectionState(LinkPhase.OFF)
     }
 
     internal fun syncVolume(level: Int) { session?.controls?.syncAuthoritativeVolume(level) }

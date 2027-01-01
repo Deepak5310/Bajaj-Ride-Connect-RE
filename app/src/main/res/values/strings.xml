@@ -57,6 +57,7 @@
     <string name="permission_overlay_required">Overlay permission is required for the Cockpit HUD</string>
     <string name="app_settings">App settings</string>
     <string name="overlay_unavailable">HUD could not open. Check Display over other apps and reopen My Pulsar.</string>
+    <string name="hud_start_blocked">Couldn’t start the HUD. Check app permissions and reopen My Pulsar.</string>
     <string name="maps_not_installed">Google Maps is not installed</string>
     <string name="notification_settings_not_found">Notification settings could not be opened</string>
     <string name="media_access_required">Media controls</string>

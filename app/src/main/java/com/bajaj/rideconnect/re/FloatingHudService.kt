@@ -1,5 +1,6 @@
 package com.bajaj.rideconnect.re
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -150,7 +151,10 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         hudMotion.onChange(false)
 
         bleManager = PulsarBleManager(this)
-        startInForeground()
+        if (!tryStartHud(this, ::startInForeground)) {
+            stopSelf()
+            return
+        }
         mediaStateListener = MediaStateListener(this, rideSettings) { hud.notice = PillNotice.Volume(it) }
         isExpanded = !hud.collapsed && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         deviceStateMonitor = DeviceStateMonitor(this, bleManager, mediaStateListener, ::onDisplayChanged)
@@ -206,6 +210,7 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!::mediaStateListener.isInitialized) return START_NOT_STICKY
         if (intent?.action == ACTION_STOP_SERVICE) {
             stopHud()
             return START_NOT_STICKY
@@ -244,15 +249,25 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
             .addAction(0, getString(R.string.action_exit), stopPendingIntent).setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
 
+        val initialText = getString(bleManager.connectionState.value.label)
+        ServiceCompat.startForeground(
+            this, NOTIFICATION_ID, notification.setContentText(initialText).build(),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        )
+
         lifecycleScope.launch {
+            var lastText = initialText
             bleManager.connectionState.collect { state ->
                 val status = getString(state.label)
                 val text = if (state.deviceName.isBlank()) status else getString(R.string.bike_connection, state.deviceName, status)
-                ServiceCompat.startForeground(
-                    this@FloatingHudService, NOTIFICATION_ID,
-                    notification.setContentText(text).build(),
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-                )
+                if (text == lastText) return@collect
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !isGranted(Manifest.permission.POST_NOTIFICATIONS)) return@collect
+                try {
+                    nm.notify(NOTIFICATION_ID, notification.setContentText(text).build())
+                    lastText = text
+                } catch (e: SecurityException) {
+                    Log.w(TAG, "Notification update denied", e)
+                }
             }
         }
     }
@@ -554,9 +569,22 @@ class FloatingHudService : Service(), LifecycleOwner, ViewModelStoreOwner, Saved
         private const val NOTIFICATION_ID = 4001
         private const val ACTION_STOP_SERVICE = "com.bajaj.rideconnect.re.ACTION_STOP_SERVICE"
 
-        fun start(context: Context) {
+        fun start(context: Context) = tryStartHud(context) {
             val intent = Intent(context, FloatingHudService::class.java)
             ContextCompat.startForegroundService(context, intent)
+        }
+
+        private inline fun tryStartHud(context: Context, start: () -> Unit): Boolean {
+            try {
+                start()
+                return true
+            } catch (e: SecurityException) {
+                Log.w(TAG, "HUD permission denied", e)
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "HUD start blocked", e)
+            }
+            Toast.makeText(context, R.string.hud_start_blocked, Toast.LENGTH_LONG).show()
+            return false
         }
     }
 }

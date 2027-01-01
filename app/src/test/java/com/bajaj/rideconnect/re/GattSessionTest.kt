@@ -358,6 +358,18 @@ class GattSessionTest {
     }
 
     @Test
+    fun rejectedConnectCancelsTimeoutAndIgnoresLateSuccess() {
+        reject = Step.CONNECT
+        val link = newLink()
+        link.complete(Step.CONNECT, true)
+        link.timeout()
+        assertNull(timeout)
+        assertEquals(listOf(Step.CONNECT), steps)
+        assertEquals(LinkDetail.CONNECT_FAILED, failures.single().detail)
+        assertFalse(link.ready)
+    }
+
+    @Test
     fun immediateRejectionAndFailedSubscriptionNeverPublishReady() {
         reject = Step.MTU
         newLink().handshake()
