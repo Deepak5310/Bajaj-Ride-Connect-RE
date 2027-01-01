@@ -16,23 +16,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,24 +41,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,6 +67,10 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.Music
 import compose.icons.feathericons.Volume2
 import compose.icons.feathericons.VolumeX
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 private fun ColumnScope.VolumeBar(accent: Color, level: Int) {
@@ -100,6 +100,7 @@ internal fun SmartEdge(
     val density = LocalDensity.current
     val width = with(density) { edge.widthPx.toDp() }
     val padding = with(density) { edge.cameraPaddingPx.toDp() }
+    val endPadding = 20.dp
     val side = if (edge.onRight) AbsoluteAlignment.Right else AbsoluteAlignment.Left
     val spacing = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
 
@@ -109,10 +110,11 @@ internal fun SmartEdge(
         .wrapContentWidth(side).width(width)
     val music = strip.height(with(density) { edge.musicHeightPx.toDp() })
         .background(remember(outer) { Brush.verticalGradient(listOf(outer, Color.Black)) })
-        .statusBarsPadding().padding(top = 9.dp, bottom = padding)
+        .padding(top = endPadding - 0.75.dp, bottom = padding)
     val controls = strip.height(with(density) { edge.controlsHeightPx.toDp() })
         .background(remember(outer) { Brush.verticalGradient(listOf(Color.Black, outer)) })
-        .navigationBarsPadding().padding(top = padding, bottom = 9.dp)
+        // The Bluetooth icon has a 3dp inset inside its spinner.
+        .padding(top = padding, bottom = endPadding - 3.dp)
 
     Column(Modifier.fillMaxHeight(), horizontalAlignment = side) {
         Column(music, spacing, Alignment.CenterHorizontally) {
@@ -126,52 +128,66 @@ internal fun SmartEdge(
 }
 
 @Composable
-private fun ColumnScope.EdgeMusic(track: MediaTrackInfo, positionSeconds: () -> Int, accent: Color, onRight: Boolean) {
-    val timed = track.durationSec > 0
-    val elapsed = if (timed) positionSeconds() else 0
-    Box(contentAlignment = Alignment.Center) {
-        if (timed) key(track.trackKey, track.durationSec, track.isPlaying) {
-            val seconds = updateTransition(elapsed, label = "Edge playback")
-            val progress = seconds.animateFloat(
-                transitionSpec = { if (track.isPlaying && targetState == initialState + 1) tween(800, easing = LinearEasing) else snap() },
-                label = "Ring progress"
-            ) { it / track.durationSec.toFloat() }
-            CircularProgressIndicator(
-                progress = { progress.value },
-                modifier = Modifier.width(24.dp).aspectRatio(1f).drawWithContent {
-                    drawContent()
-                    val fraction = progress.value
-                    if (fraction > 0f && fraction < 1f) rotate(360f * fraction) {
-                        drawCircle(Color.White, 2.dp.toPx(), Offset(center.x, 1.dp.toPx()))
-                    }
-                }, color = accent,
-                strokeWidth = 2.dp, trackColor = MaterialTheme.colorScheme.outline, gapSize = 0.dp
-            )
-        }
+private fun EdgeMusic(track: MediaTrackInfo, positionSeconds: () -> Int, accent: Color, onRight: Boolean) {
+    if (track.durationSec <= 0) {
         when {
-            track.isPlaying -> PlaybackBars(accent, large = !timed)
+            track.isPlaying -> PlaybackBars(accent, large = true)
             track.hasTrack -> Icon(painterResource(R.drawable.ic_hud_pause), null, Modifier.size(16.dp), tint = accent)
             else -> Icon(FeatherIcons.Music, null, Modifier.size(16.dp), tint = accent)
         }
+        return
     }
-    if (timed) {
-        Box(Modifier.weight(1f).fillMaxWidth().faceInward(onRight), contentAlignment = Alignment.Center) {
-            EdgeTime(elapsed, track.totalDuration)
+
+    val elapsed = positionSeconds()
+    val colors = MaterialTheme.colorScheme
+    val style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr)
+    val sizes = remember { TextAutoSize.StepBased(7.sp, 15.sp) }
+    BoxWithConstraints(Modifier.fillMaxSize().faceInward(onRight), contentAlignment = Alignment.Center) {
+        val gap = minOf(8.dp, maxWidth * 0.06f)
+        val labelWidth = maxWidth * 0.3f
+        val waveHeight = minOf(16.dp, maxHeight * 0.65f)
+        Row(Modifier.fillMaxWidth(), Arrangement.Absolute.spacedBy(gap)) {
+            val label = Modifier.widthIn(max = labelWidth).alignByBaseline()
+            Text(formatSeconds(elapsed), label, colors.onSurface, style = style, fontWeight = FontWeight.Bold, maxLines = 1, autoSize = sizes)
+            key(track.trackKey, track.durationSec) {
+                val wave = Modifier.weight(1f).height(waveHeight).alignBy { it.measuredHeight }
+                EdgeWaveform(wave, elapsed, track.durationSec, track.isPlaying, accent)
+            }
+            Text(track.totalDuration, label, colors.onSurfaceVariant, style = style, textAlign = TextAlign.Right, maxLines = 1, autoSize = sizes)
         }
     }
 }
 
+// A fixed silhouette keeps the timeline still outside the playback cursor.
+private val waveform = floatArrayOf(.32f, .56f, .4f, .75f, .92f, .52f, .28f, .46f, .68f, .38f, .6f, .86f, .64f, .34f, .48f, .26f)
+
 @Composable
-private fun EdgeTime(elapsed: Int, total: String) {
-    val colors = MaterialTheme.colorScheme
-    val time = buildAnnotatedString {
-        append(formatSeconds(elapsed))
-        withStyle(SpanStyle(color = colors.onSurfaceVariant, fontWeight = FontWeight.Medium)) { append(" / $total") }
+private fun EdgeWaveform(modifier: Modifier, elapsed: Int, duration: Int, playing: Boolean, accent: Color) {
+    val seconds = updateTransition(elapsed, label = "Edge playback")
+    val progress = seconds.animateFloat(
+        transitionSpec = { if (playing && targetState == initialState + 1) tween(800, easing = LinearEasing) else snap() },
+        label = "Waveform progress"
+    ) { it / duration.toFloat() }
+    val played = accent.copy(alpha = 0.32f)
+    IndicatorCanvas(modifier.progressSemantics(elapsed / duration.toFloat()), periodMillis = 960, running = playing) { phase ->
+        val count = (size.width / 4.dp.toPx()).roundToInt().coerceAtLeast(1)
+        val step = size.width / count
+        val stroke = step * 0.55f
+        val cursor = progress.value * (count - 1)
+        // Clip the lower caps at the baseline and keep the moving tips rounded.
+        clipRect {
+            repeat(count) { i ->
+                val distance = abs(i - cursor)
+                val pulse = if (distance < 3f) (1f - distance / 3f) * sin(2 * PI * phase + i * 1.7).toFloat() else 0f
+                val height = (waveform[i % waveform.size] + pulse * 0.28f).coerceIn(0.15f, 1f)
+                val tip = size.height * (1f - height) + stroke / 2
+                val x = step * (i + 0.5f)
+                val tint = if (i < cursor) played else accent
+                val color = if (distance < 1f) lerp(Color.White, tint, distance) else tint
+                drawLine(color, Offset(x, size.height), Offset(x, tip), stroke, StrokeCap.Round)
+            }
+        }
     }
-    Text(
-        time, color = colors.onSurface, style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr),
-        fontWeight = FontWeight.Bold, maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 14.sp)
-    )
 }
 
 private fun Modifier.faceInward(onRight: Boolean) = layout { measurable, bounds ->
@@ -207,5 +223,5 @@ private fun ColumnScope.EdgeControls(track: MediaTrackInfo, volumeLevel: Int?, c
             }
         }
     }
-    BluetoothIndicator(connection, Modifier.size(20.dp), 16.dp, stringResource(connection.label))
+    BluetoothIndicator(connection, Modifier.size(24.dp), 18.dp, stringResource(connection.label))
 }

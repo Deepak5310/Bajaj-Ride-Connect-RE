@@ -118,9 +118,9 @@ internal inline fun titleFontSize(preferred: TextUnit, fits: (TextUnit) -> Boole
 
 // Live status must stay visible even when Android's animator duration scale is zero.
 @Composable
-private fun IndicatorCanvas(modifier: Modifier, periodMillis: Int, draw: DrawScope.(Float) -> Unit) {
+internal fun IndicatorCanvas(modifier: Modifier, periodMillis: Int, running: Boolean = true, draw: DrawScope.(Float) -> Unit) {
     var phase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(periodMillis) {
+    if (running) LaunchedEffect(periodMillis) {
         while (isActive) {
             withInfiniteAnimationFrameMillis { phase = (it % periodMillis) / periodMillis.toFloat() }
         }
